@@ -10,8 +10,8 @@
 #   lsp-meta\src\generated.rs       regenerated port table
 #
 # Requirements (the same toolchain the LSP README lists):
-#   * MinGW-w64 at C:\msys64\mingw64
-#   * GNU Make and bash at C:\msys64\usr\bin
+#   * MSYS2 UCRT64 (preferred) or MINGW64 GCC at C:\msys64\{ucrt64,mingw64}
+#   * GNU Make and bash under MSYS2
 #   * PHP at C:\php\php.exe, PHPROOT, or on PATH (or pass -Php)
 #
 # The script does not need elevation; it builds into
@@ -73,15 +73,23 @@ if ($Jobs -le 0) {
 $msys = Require-Path $Msys "MSYS2" "Install MSYS2 and the mingw-w64 toolchain, or pass -Msys."
 $bash = Require-Path (Join-Path $msys "usr\bin\bash.exe") "MSYS2 bash" "Install MSYS2."
 $cygpath = Require-Path (Join-Path $msys "usr\bin\cygpath.exe") "MSYS2 cygpath" "Install MSYS2."
-$make = Join-Path $msys "mingw64\bin\mingw32-make.exe"
+$toolchain = @("ucrt64", "mingw64") |
+    Where-Object { Test-Path (Join-Path $msys "$_\bin\x86_64-w64-mingw32-g++.exe") } |
+    Select-Object -First 1
+if (-not $toolchain) {
+    Fail "MSYS2 UCRT64 or MINGW64 GCC not found under $msys`nInstall mingw-w64-ucrt-x86_64-gcc (or mingw-w64-x86_64-gcc)."
+}
+$toolchainBin = Join-Path $msys "$toolchain\bin"
+$pkgPrefix = if ($toolchain -eq "ucrt64") { "ucrt" } else { "mingw64" }
+$gxx = Require-Path (Join-Path $toolchainBin "x86_64-w64-mingw32-g++.exe") "MinGW-w64 g++" "pacman -S mingw-w64-$pkgPrefix-x86_64-gcc."
+$make = Join-Path $toolchainBin "mingw32-make.exe"
 if (-not (Test-Path $make)) {
     $make = Join-Path $msys "usr\bin\make.exe"
 }
 if (-not (Test-Path $make)) {
-    Fail "GNU Make not found under $msys`nInstall mingw-w64-x86_64-make (mingw32-make) or make."
+    Fail "GNU Make not found under $msys`nInstall mingw-w64-$pkgPrefix-x86_64-make (mingw32-make) or make."
 }
 $make = (Resolve-Path $make).Path
-$gxx = Require-Path (Join-Path $msys "mingw64\bin\x86_64-w64-mingw32-g++.exe") "MinGW-w64 g++" "pacman -S mingw-w64-x86_64-gcc."
 if (-not (Test-Path $Php)) {
     $phpCandidates = @()
     $phpOnPath = Get-Command php.exe -ErrorAction SilentlyContinue
@@ -109,7 +117,7 @@ if (-not $gitCmd) {
 
 # Git for Windows supplies `git`; MSYS2 supplies the compiler and make.  Put
 # both on PATH for the bash invocations.
-$env:PATH = "$gitCmd;$($msys)\mingw64\bin;$($msys)\usr\bin;$env:PATH"
+$env:PATH = "$gitCmd;$toolchainBin;$($msys)\usr\bin;$env:PATH"
 
 if (-not $CacheRoot) {
     $CacheRoot = Join-Path $env:LOCALAPPDATA "ApoStrip\build\lsp"
@@ -195,7 +203,7 @@ if (-not (Test-Path (Join-Path $src "modules\lsp-plugin-fw"))) {
     $qSrc = $posixSrc.Replace("'", "'\''")
     $qPrefix = $posixPrefix.Replace("'", "'\''")
     $qMake = $posixMake.Replace("'", "'\''")
-    $env:PATH = "$($msys)\mingw64\bin;$($msys)\usr\bin;$env:PATH"
+    $env:PATH = "$toolchainBin;$($msys)\usr\bin;$env:PATH"
     $env:CC = "gcc"
     $env:CXX = "x86_64-w64-mingw32-g++"
     $env:PHP = $posixPhp
@@ -217,7 +225,7 @@ $posixMake = & $cygpath -u $make
 
 # Keep the build path free of spaces for the LSP makefiles, and put MinGW
 # before any other compiler in PATH.
-$env:PATH = "$($msys)\mingw64\bin;$($msys)\usr\bin;$env:PATH"
+$env:PATH = "$toolchainBin;$($msys)\usr\bin;$env:PATH"
 $env:CC = "gcc"
 $env:CXX = "x86_64-w64-mingw32-g++"
 $env:PHP = $posixPhp
