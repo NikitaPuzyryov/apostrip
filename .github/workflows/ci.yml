@@ -85,7 +85,10 @@ jobs:
           $version = [string]$manifest.version
           if (-not $version) { throw "LSP manifest has no version" }
           cargo run -q --locked -p lsp-ports -- --bundle $bundle --version $version --check
+      # Cache is the normal hand-off to the package job; upload only a fresh
+      # build as a fallback in case the cache save is not available.
       - name: Upload LSP bundle
+        if: steps.lsp-bundle.outputs.cache-hit != 'true'
         uses: actions/upload-artifact@v7
         with:
           name: lsp-bundle
@@ -103,7 +106,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+      - name: Restore LSP bundle
+        id: lsp-bundle
+        uses: actions/cache@v6
+        with:
+          path: dist/lsp
+          key: lsp-bundle-${{ runner.os }}-${{ hashFiles('scripts/build-lsp.ps1') }}
       - name: Download LSP bundle
+        if: steps.lsp-bundle.outputs.cache-hit != 'true'
         uses: actions/download-artifact@v8
         with:
           name: lsp-bundle
