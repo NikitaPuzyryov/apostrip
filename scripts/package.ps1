@@ -18,7 +18,7 @@ try {
     $env:APOSTRIP_LSP_VERSION = $null
 
     if (-not $NoBuild) {
-        cargo build --release -p apostrip-apo
+        cargo build --release --locked -p apostrip-apo
         if ($LASTEXITCODE -ne 0) { throw "cargo build failed with $LASTEXITCODE" }
     }
 
@@ -43,7 +43,7 @@ try {
     $env:APOSTRIP_APO_DLL = (Resolve-Path $dll).ProviderPath
     $env:APOSTRIP_LSP_DIR = (Resolve-Path $lspDir).ProviderPath
     $env:APOSTRIP_LSP_VERSION = $lspVersion
-    cargo build --release -p apostrip-controller
+    cargo build --release --locked -p apostrip-controller
     if ($LASTEXITCODE -ne 0) { throw "cargo build failed with $LASTEXITCODE" }
 
     $out = Join-Path $root "dist\apostrip-single"

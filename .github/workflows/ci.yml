@@ -108,8 +108,6 @@ jobs:
         with:
           name: lsp-bundle
           path: dist/lsp
-      - name: Build workspace (release)
-        run: cargo build --workspace --release --locked --exclude apostrip-controller
       - name: Package single-file controller
         shell: pwsh
         run: .\scripts\package.ps1
