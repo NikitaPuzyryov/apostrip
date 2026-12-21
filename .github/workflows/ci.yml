@@ -22,7 +22,7 @@ jobs:
     name: Checks (Windows)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -37,7 +37,7 @@ jobs:
     name: LSP bundle
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -46,13 +46,13 @@ jobs:
       # and source hash) changes.
       - name: Restore LSP bundle
         id: lsp-bundle
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: dist/lsp
           key: lsp-bundle-${{ runner.os }}-${{ hashFiles('scripts/build-lsp.ps1') }}
       - name: Restore LSP build tree
         if: steps.lsp-bundle.outputs.cache-hit != 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/apostrip-lsp
           key: lsp-build-${{ runner.os }}-${{ hashFiles('scripts/build-lsp.ps1') }}
@@ -64,6 +64,7 @@ jobs:
         with:
           msystem: MINGW64
           release: false
+          suppress-deprecation-warnings: msystem-mingw64
           update: true
           install: >-
             mingw-w64-x86_64-gcc
@@ -86,7 +87,7 @@ jobs:
           if (-not $version) { throw "LSP manifest has no version" }
           cargo run -q --locked -p lsp-ports -- --bundle $bundle --version $version --check
       - name: Upload LSP bundle
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: lsp-bundle
           path: dist/lsp
@@ -98,13 +99,13 @@ jobs:
     runs-on: windows-latest
     needs: [checks, lsp]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
       - name: Download LSP bundle
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: lsp-bundle
           path: dist/lsp
@@ -114,7 +115,7 @@ jobs:
         shell: pwsh
         run: .\scripts\package.ps1
       - name: Upload single-file package
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: apostrip-single
           path: dist/apostrip-single

@@ -566,7 +566,9 @@ fn main() {
     }
     if args.check {
         match std::fs::read_to_string(&dest) {
-            Ok(old) if old == text => println!("{} is up to date", dest.display()),
+            Ok(old) if old.replace("\r\n", "\n") == text => {
+                println!("{} is up to date", dest.display())
+            }
             Ok(_) => {
                 eprintln!(
                     "{} is stale; run `cargo run -p lsp-ports -- --bundle <bundle> --version {} --write`",
