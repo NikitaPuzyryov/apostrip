@@ -1,0 +1,36 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  release:
+    name: Publish GitHub Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download CI package and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="${{ github.repository }}"
+          sha="${{ github.sha }}"
+          tag="${GITHUB_REF_NAME}"
+          run_id=$(gh run list --repo "$repo" --workflow ci.yml --commit "$sha" \
+            --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [ -z "$run_id" ]; then
+            echo "No successful CI run found for $sha; push main and wait for CI before tagging." >&2
+            exit 1
+          fi
+          gh run download "$run_id" --repo "$repo" --name apostrip-single --dir dist/apostrip-single
+          if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/apostrip-single/* --repo "$repo" --clobber
+          else
+            gh release create "$tag" dist/apostrip-single/* --repo "$repo" \
+              --title "ApoStrip $tag" --generate-notes --verify-tag
+          fi

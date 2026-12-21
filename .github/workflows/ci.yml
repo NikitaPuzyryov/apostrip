@@ -3,7 +3,6 @@ name: CI
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -33,15 +32,16 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
 
-  lsp:
-    name: LSP bundle
+  package:
+    name: Single-file package
     runs-on: windows-latest
+    needs: [checks]
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          key: lsp-tools
+          cache-on-failure: true
       # The finished runtime only changes when build-lsp.ps1 (pinned version
       # and source hash) changes.
       - name: Restore LSP bundle
@@ -85,41 +85,6 @@ jobs:
           $version = [string]$manifest.version
           if (-not $version) { throw "LSP manifest has no version" }
           cargo run -q --locked -p lsp-ports -- --bundle $bundle --version $version --check
-      # Cache is the normal hand-off to the package job; upload only a fresh
-      # build as a fallback in case the cache save is not available.
-      - name: Upload LSP bundle
-        if: steps.lsp-bundle.outputs.cache-hit != 'true'
-        uses: actions/upload-artifact@v7
-        with:
-          name: lsp-bundle
-          path: dist/lsp
-          if-no-files-found: error
-          retention-days: 90
-
-  package:
-    name: Single-file package
-    runs-on: windows-latest
-    needs: [checks, lsp]
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          cache-on-failure: true
-      - name: Restore LSP bundle
-        id: lsp-bundle
-        uses: actions/cache@v6
-        with:
-          path: dist/lsp
-          key: lsp-bundle-${{ runner.os }}-${{ hashFiles('scripts/build-lsp.ps1') }}
-      - name: Download LSP bundle
-        if: steps.lsp-bundle.outputs.cache-hit != 'true'
-        uses: actions/download-artifact@v8
-        with:
-          name: lsp-bundle
-          path: dist/lsp
       - name: Package single-file controller
         shell: pwsh
         run: .\scripts\package.ps1
@@ -130,12 +95,3 @@ jobs:
           path: dist/apostrip-single
           if-no-files-found: error
           retention-days: 90
-      - name: Create GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $tag = $env:GITHUB_REF_NAME
-          $files = Get-ChildItem dist/apostrip-single -File | ForEach-Object { $_.FullName }
-          gh release create $tag @files --repo "${{ github.repository }}" --title "ApoStrip $tag" --generate-notes --verify-tag
