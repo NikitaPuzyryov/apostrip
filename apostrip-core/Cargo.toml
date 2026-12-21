@@ -1,0 +1,10 @@
+[package]
+name = "apostrip-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "AGPL-3.0-or-later AND LGPL-3.0-or-later"
+description = "LSP-style high-pass, gate, compressor and limiter DSP"
+repository.workspace = true
+
+[dependencies]

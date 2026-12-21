@@ -1,0 +1,13 @@
+[package]
+name = "apostrip-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "AGPL-3.0-or-later AND LGPL-3.0-or-later"
+description = "LSP-lookalike egui widgets and chain editor for the ApoStrip DSP"
+repository.workspace = true
+
+[dependencies]
+apostrip-core = { workspace = true }
+apostrip-settings = { workspace = true }
+egui = "0.37"

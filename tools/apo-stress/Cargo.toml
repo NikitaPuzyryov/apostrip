@@ -1,0 +1,16 @@
+[package]
+name = "apo-stress"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Shared-block settings sweep and meter soak for the ApoStrip APO"
+repository.workspace = true
+
+[[bin]]
+name = "apo-stress"
+path = "src/main.rs"
+
+[dependencies]
+shared = { workspace = true }
+apostrip-settings = { workspace = true }

@@ -1,0 +1,12 @@
+[package]
+name = "apostrip-settings"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Portable settings and meters for the APO and controller"
+repository.workspace = true
+
+[dependencies]
+apostrip-core = { workspace = true }
+lsp-meta = { workspace = true }

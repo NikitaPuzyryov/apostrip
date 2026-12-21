@@ -1,0 +1,122 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  checks:
+    name: Checks (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
+  lsp:
+    name: LSP bundle
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: lsp-tools
+      # The finished runtime only changes when build-lsp.ps1 (pinned version
+      # and source hash) changes.
+      - name: Restore LSP bundle
+        id: lsp-bundle
+        uses: actions/cache@v4
+        with:
+          path: dist/lsp
+          key: lsp-bundle-${{ runner.os }}-${{ hashFiles('scripts/build-lsp.ps1') }}
+      - name: Restore LSP build tree
+        if: steps.lsp-bundle.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/apostrip-lsp
+          key: lsp-build-${{ runner.os }}-${{ hashFiles('scripts/build-lsp.ps1') }}
+          restore-keys: |
+            lsp-build-${{ runner.os }}-
+      - name: Install MSYS2 toolchain
+        if: steps.lsp-bundle.outputs.cache-hit != 'true'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          release: false
+          update: true
+          install: >-
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-make
+      - name: Build LSP runtime
+        if: steps.lsp-bundle.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: .\scripts\build-lsp.ps1 -CheckPorts -CacheRoot "${{ runner.temp }}/apostrip-lsp"
+      - name: Verify LSP bundle and port table
+        shell: pwsh
+        run: |
+          $bundle = "dist/lsp/lv2/lsp-plugins.lv2"
+          foreach ($file in @("lsp-plugins-lv2.dll", "lsp-plugins-lv2ui.dll", "manifest.ttl")) {
+              if (-not (Test-Path (Join-Path $bundle $file))) {
+                  throw "LSP bundle is missing $file"
+              }
+          }
+          $manifest = Get-Content "dist/lsp/manifest.json" -Raw | ConvertFrom-Json
+          $version = [string]$manifest.version
+          if (-not $version) { throw "LSP manifest has no version" }
+          cargo run -q --locked -p lsp-ports -- --bundle $bundle --version $version --check
+      - name: Upload LSP bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: lsp-bundle
+          path: dist/lsp
+          if-no-files-found: error
+          retention-days: 90
+
+  package:
+    name: Single-file package
+    runs-on: windows-latest
+    needs: [checks, lsp]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - name: Download LSP bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: lsp-bundle
+          path: dist/lsp
+      - name: Build workspace (release)
+        run: cargo build --workspace --release --locked --exclude apostrip-controller
+      - name: Package single-file controller
+        shell: pwsh
+        run: .\scripts\package.ps1
+      - name: Upload single-file package
+        uses: actions/upload-artifact@v4
+        with:
+          name: apostrip-single
+          path: dist/apostrip-single
+          if-no-files-found: error
+          retention-days: 90

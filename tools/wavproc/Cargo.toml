@@ -1,0 +1,16 @@
+[package]
+name = "wavproc"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Offline WAV processor for the ApoStrip APO DSP"
+repository.workspace = true
+
+[[bin]]
+name = "wavproc"
+path = "src/main.rs"
+
+[dependencies]
+apostrip-core = { workspace = true }
+apostrip-settings = { workspace = true }

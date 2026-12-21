@@ -1,0 +1,12 @@
+[package]
+name = "lsp-meta"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Portable port metadata for the LSP LV2 plugins used by the ApoStrip chain"
+repository.workspace = true
+
+[lib]
+name = "lsp_meta"
+path = "src/lib.rs"

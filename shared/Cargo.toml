@@ -1,0 +1,11 @@
+[package]
+name = "shared"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Shared settings and meter block for the ApoStrip APO"
+repository.workspace = true
+
+[dependencies]
+apostrip-settings = { workspace = true }

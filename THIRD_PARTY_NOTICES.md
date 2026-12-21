@@ -1,0 +1,72 @@
+# Third-party notices
+
+This project is AGPL-3.0-or-later. It contains ports of Linux Studio Plugins
+DSP units licensed LGPL-3.0-or-later; the ported files keep their origin and
+license headers.
+
+## Noto Sans Display
+
+`apostrip-ui/assets/NotoSansDisplay-Regular.ttf` is Noto Sans Display, Copyright
+2018 The Noto Project Authors, licensed under the **SIL Open Font License,
+Version 1.1**. The full license text is in `apostrip-ui/assets/OFL.txt`.
+
+
+## LSP Plugins
+
+The gate, compressor, limiter and high-pass filter in `apostrip-core` are Rust ports
+of the corresponding Linux Studio Plugins DSP units. LSP is licensed under the
+**GNU Lesser General Public License, version 3 or later**; every repository
+ships `COPYING` (GPL v3) and `COPYING.LESSER` (LGPL v3), and the source headers
+name the Lesser license. The ported files carry `LGPL-3.0-or-later` headers.
+
+Reference revisions:
+
+| Repository | Version | Commit |
+|---|---|---|
+| [`lsp-dsp-units`](https://github.com/sadko4u/lsp-dsp-units) | 1.0.39 | `b7a2475` |
+| [`lsp-dsp-lib`](https://github.com/sadko4u/lsp-dsp-lib) | 1.1.2 | `9ddc099` |
+| [`lsp-plugins-gate`](https://github.com/sadko4u/lsp-plugins-gate) | 1.0.40 | `4b5c5b8` |
+| [`lsp-plugins-compressor`](https://github.com/sadko4u/lsp-plugins-compressor) | 1.0.41 | `1476cec` |
+| [`lsp-plugins-limiter`](https://github.com/sadko4u/lsp-plugins-limiter) | 1.0.38 | `bf8f453` |
+| [`lsp-plugins-filter`](https://github.com/sadko4u/lsp-plugins-filter) | 1.0.25 | `0b19d31` |
+| [`lsp-tk-lib`](https://github.com/sadko4u/lsp-tk-lib) | 1.0.37 | `a738d2b` |
+| [`lsp-plugins-shared`](https://github.com/sadko4u/lsp-plugins-shared) | 1.0.40 | `970d2b2` |
+
+Ported files: `apostrip-core/src/biquad.rs`, `hpf.rs`, `gate.rs`, `compressor.rs`
+and `limiter.rs`. The UI theme colours and panel geometry in `apostrip-ui` are
+derived from `modern.xml`, `lsp-tk-lib` and the plugin UI XML files in the repositories above.
+
+### Hosted LSP LV2 runtime
+
+The installed APO also hosts the unmodified LSP LV2 DSP/UI binaries. The pinned
+build is LSP **1.2.37**, fetched and compiled by `scripts/build-lsp.ps1`
+(`lsp-plugins-src-1.2.37.tar.gz`, source SHA256
+`ae7f22b249b41a37db965229ae2ab7237330f83279369f9961277d8bf10d2df4`). The
+binaries are dynamically loaded, not statically linked; the source archive and
+`COPYING`/`COPYING.LESSER` are kept with the build output, and any redistribution
+must include the corresponding LSP source or a written offer.
+
+The packaged controller embeds the pinned 1.2.37 LV2 DSP/UI DLLs and TTL bundle
+and installs them under `%ProgramData%\ApoStrip\lsp\<version>`. The same
+LGPL-3.0-or-later terms and source-offer requirement apply; `LICENSE`,
+`LICENSE.LESSER` and `THIRD_PARTY_NOTICES.md` are copied next to the packaged
+executable.
+
+### LGPL v3 notice
+
+```
+Copyright (C) Linux Studio Plugins Project <https://lsp-plug.in/>
+Copyright (C) 2026 the apostrip-apo authors
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Lesser General Public License as published by the Free
+Software Foundation, either version 3 of the License, or (at your option) any
+later version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE.  See the GNU Lesser General Public License for more details.
+
+You should have received a copy of the GNU Lesser General Public License along
+with this program.  If not, see <https://www.gnu.org/licenses/>.
+```

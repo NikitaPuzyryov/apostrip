@@ -1,0 +1,10 @@
+[package]
+name = "lsp-payload"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Pack and unpack the pinned LSP LV2 runtime for the single-file installer"
+repository.workspace = true
+
+[dependencies]

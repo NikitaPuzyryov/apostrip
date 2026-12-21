@@ -1,0 +1,42 @@
+[workspace]
+resolver = "2"
+members = [
+    "apostrip-core",
+    "apostrip-settings",
+    "apostrip-ui",
+    "lsp-meta",
+    "lsp-host",
+    "lsp-payload",
+    "shared",
+    "apo",
+    "controller",
+    "installer",
+    "tools/wavproc",
+    "tools/apo-stress",
+    "tools/lsp-ports",
+    "tools/lsp-ui-demo",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/NikitaPuzyryov/apostrip"
+
+[workspace.dependencies]
+apostrip-core = { path = "apostrip-core" }
+apostrip-settings = { path = "apostrip-settings" }
+apostrip-ui = { path = "apostrip-ui" }
+lsp-meta = { path = "lsp-meta" }
+shared = { path = "shared" }
+windows = "0.62"
+
+[profile.release]
+# Thin LTO keeps the APO small enough while allowing egui/eframe to build on
+# an 8 GB host. Fat LTO makes rustc exit with STATUS_STACK_BUFFER_OVERRUN.
+lto = "thin"
+codegen-units = 1
+opt-level = 3
+# catch_unwind is a hard requirement for every FFI entry point.
+panic = "unwind"

@@ -1,0 +1,13 @@
+# Store text with LF; let each platform check it out natively.
+* text=auto
+
+# Binary assets and build output must never be line-ending converted.
+*.png binary
+*.ico binary
+*.ttf binary
+*.wav binary
+*.pcm binary
+*.dll binary
+*.exe binary
+*.pdb binary
+*.zip binary

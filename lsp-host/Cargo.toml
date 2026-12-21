@@ -1,0 +1,21 @@
+[package]
+name = "lsp-host"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Minimal in-process LV2 host for the LSP plugins used by ApoStrip"
+repository.workspace = true
+
+[lib]
+name = "lsp_host"
+path = "src/lib.rs"
+
+[target.'cfg(windows)'.dependencies]
+lsp-meta = { path = "../lsp-meta" }
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Com",
+    "Win32_UI_WindowsAndMessaging",
+] }

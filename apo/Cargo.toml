@@ -1,0 +1,40 @@
+[package]
+name = "apostrip-apo"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "ApoStrip capture APO (cdylib loaded by audiodg.exe)"
+repository.workspace = true
+
+[features]
+# The LSP chain is the default DSP; the Rust processor remains the fallback when
+# the runtime is missing or a plugin fails to instantiate.
+default = ["lsp-dsp"]
+# Load the LSP LV2 DSP DLL in LockForProcess and log the descriptor count.
+# This does not change the Rust DSP path.
+lsp-probe = []
+# Run the LSP chain in the APO, with the Rust processor as fallback.
+lsp-dsp = ["dep:lsp-host", "dep:lsp-meta"]
+
+[lib]
+name = "apostrip"
+crate-type = ["cdylib"]
+
+[dependencies]
+apostrip-core = { workspace = true }
+apostrip-settings = { workspace = true }
+shared = { workspace = true }
+lsp-host = { path = "../lsp-host", optional = true }
+lsp-meta = { path = "../lsp-meta", optional = true }
+# `#[implement]` expands to `windows_core::` paths, so the crate needs a direct
+# dependency even though the types come from `windows`.
+windows-core = "0.62"
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Media_Audio_Apo",
+    "Win32_Media_KernelStreaming",
+    "Win32_Media_Multimedia",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+] }

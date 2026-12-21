@@ -1,0 +1,13 @@
+/target
+**/*.pdb
+**/*.ilk
+**/*.exp
+**/*.lib
+/dist
+/.vs
+*.user
+*.log
+.DS_Store
+Thumbs.db
+
+samples/
