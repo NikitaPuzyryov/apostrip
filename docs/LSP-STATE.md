@@ -63,8 +63,8 @@ just the controller graphs.
 * Headless equivalents:
 
   ```powershell
-  apostrip-controller.exe --save-state dist\chain.json
-  apostrip-controller.exe --load-state dist\chain.json
+  apostrip.exe --save-state dist\chain.json
+  apostrip.exe --load-state dist\chain.json
   ```
 
   Both require the APO/shared block. `--set-port stage:symbol=value` on the

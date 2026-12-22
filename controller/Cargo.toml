@@ -9,7 +9,7 @@ repository.workspace = true
 rust-version = "1.95"
 
 [[bin]]
-name = "apostrip-controller"
+name = "apostrip"
 path = "src/main.rs"
 
 [build-dependencies]

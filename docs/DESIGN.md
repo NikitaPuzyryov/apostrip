@@ -441,7 +441,7 @@ This project only implements the test-VM direct-registry route; extension-INF
 generation is out of scope.
 
 For local packaging, `scripts/package.ps1` builds the APO, embeds `apostrip.dll`
-and the pinned LSP runtime into `apostrip-controller.exe`, and copies it to
+and the pinned LSP runtime into `apostrip.exe`, and copies it to
 `dist\apostrip-single\`. CI runs the checks, builds/rebuilds the cached LSP
 bundle, and packages the same single-file controller as workflow artifacts. The
 controller's `build.rs` reads `APOSTRIP_APO_DLL` / `APOSTRIP_LSP_DIR` and

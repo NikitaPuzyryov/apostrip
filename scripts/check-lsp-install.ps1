@@ -42,7 +42,7 @@ New-Item -ItemType Directory -Force (Join-Path $root "dist") | Out-Null
 $transcript = Join-Path $root "dist\lsp-install-check.txt"
 try { Start-Transcript -Path $transcript -Force | Out-Null } catch { }
 
-$package = Join-Path $root "dist\apostrip-single\apostrip-controller.exe"
+$package = Join-Path $root "dist\apostrip-single\apostrip.exe"
 if (-not (Test-Path $package)) {
     Fail "the single-file package is missing: $package (run .\scripts\package.ps1)"
 }

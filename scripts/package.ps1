@@ -48,7 +48,7 @@ try {
 
     $out = Join-Path $root "dist\apostrip-single"
     New-Item -ItemType Directory -Force $out | Out-Null
-    Copy-Item (Join-Path $root "target\release\apostrip-controller.exe") $out -Force
+    Copy-Item (Join-Path $root "target\release\apostrip.exe") $out -Force
     Copy-Item (Join-Path $root "THIRD_PARTY_NOTICES.md") $out -Force
     Copy-Item (Join-Path $root "KNOWN_LIMITATIONS.md") $out -Force
     Copy-Item (Join-Path $root "LICENSE") $out -Force
@@ -65,12 +65,12 @@ This executable embeds:
 The APO falls back to the built-in Rust processor if the LSP runtime is
 missing or LSP fails to instantiate; audio keeps working either way.
 
-Run apostrip-controller.exe without arguments and use Setup... to install, move
+Run apostrip.exe without arguments and use Setup... to install, move
 or uninstall. The controller elevates itself for those operations.
 
 Headless install/uninstall (run from an elevated prompt):
-  apostrip-controller.exe --install --endpoint "{...}" --slot efx
-  apostrip-controller.exe --uninstall --endpoint "{...}"
+  apostrip.exe --install --endpoint "{...}" --slot efx
+  apostrip.exe --uninstall --endpoint "{...}"
 
 The install copies the LSP runtime to
   C:\ProgramData\ApoStrip\lsp\<version>
@@ -88,7 +88,7 @@ repository and in the runtime manifest.
     Set-Content -Path (Join-Path $out "README.txt") -Value $readme -Encoding ASCII
 
     Write-Host ""
-    Write-Host "Single-file build: $(Join-Path $out 'apostrip-controller.exe')"
+    Write-Host "Single-file build: $(Join-Path $out 'apostrip.exe')"
     Write-Host "Run it as a normal user; it elevates itself for install and uninstall."
 }
 catch {

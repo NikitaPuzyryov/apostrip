@@ -70,7 +70,7 @@ try {
 
     if (-not $NoController) {
         Write-Host "=== starting controller ==="
-        Start-Process (Join-Path $root "target\release\apostrip-controller.exe")
+        Start-Process (Join-Path $root "target\release\apostrip.exe")
     }
 
     Write-Host ""

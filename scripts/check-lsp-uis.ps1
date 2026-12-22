@@ -4,7 +4,7 @@
 #
 #   .\scripts\check-lsp-uis.ps1
 #   .\scripts\check-lsp-uis.ps1 -Seconds 20 -NoMouseProbe
-#   .\scripts\check-lsp-uis.ps1 -Controller .\dist\apostrip-single\apostrip-controller.exe -NoBuild
+#   .\scripts\check-lsp-uis.ps1 -Controller .\dist\apostrip-single\apostrip.exe -NoBuild
 #
 # It runs elevated because it also reads the audiodg APO log. The mouse probe
 # moves the real cursor over the compressor tile, so leave the machine alone
@@ -52,7 +52,7 @@ try { Start-Transcript -Path $transcript -Force | Out-Null } catch { }
 $controller = if ($Controller) {
     (Resolve-Path $Controller).Path
 } else {
-    Join-Path $root "target\debug\apostrip-controller.exe"
+    Join-Path $root "target\debug\apostrip.exe"
 }
 $stress = Join-Path $root "target\release\apo-stress.exe"
 $uiLog = Join-Path $root "dist\lsp-uis-acceptance.txt"
@@ -89,7 +89,7 @@ foreach ($file in @($controller, $stress)) {
 }
 
 # A headless controller from a previous run would also write settings.
-Get-Process apostrip-controller -ErrorAction SilentlyContinue | ForEach-Object {
+Get-Process apostrip -ErrorAction SilentlyContinue | ForEach-Object {
     Write-Host "Closing a running controller (PID $($_.Id)) for a quiet test..."
     Stop-Process -Id $_.Id -Force
 }

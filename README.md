@@ -19,7 +19,7 @@ microphone -> audio engine -> apostrip.dll (in audiodg.exe) -> applications
                                    ^
                                    | shared memory (settings + meters)
                                    |
-                            apostrip-controller.exe (egui)
+                            apostrip.exe (egui)
 ```
 
 The APO runs inside `audiodg.exe`. It never talks to the GUI directly, never
@@ -67,10 +67,10 @@ rustup target add x86_64-pc-windows-msvc
 Artifacts:
 
 * `target\release\apostrip.dll`
-* `target\release\apostrip-controller.exe`
+* `target\release\apostrip.exe`
 * `target\release\apostrip-installer.exe`
 * `target\release\wavproc.exe`
-* `dist\apostrip-single\apostrip-controller.exe` (single-file build from `package.ps1`)
+* `dist\apostrip-single\apostrip.exe` (single-file build from `package.ps1`)
 
 The workspace sets `-C target-feature=+crt-static` for the MSVC target so the
 APO has no VC++ runtime dependency.
@@ -85,7 +85,7 @@ processes with the built-in Rust DSP instead.
 ### Single-file build (recommended for distribution)
 
 `.\scripts\package.ps1` builds the APO and embeds it together with the pinned
-LSP 1.2.38 LV2 runtime into `dist\apostrip-single\apostrip-controller.exe`
+LSP 1.2.38 LV2 runtime into `dist\apostrip-single\apostrip.exe`
 (about 50 MiB). Then run the resulting exe as a normal user:
 
 * it shows **Not installed** and opens the setup window on first run;
@@ -101,8 +101,8 @@ No separate runtime install step is needed; the setup window shows whether the
 runtime is ready. Headless install/uninstall (elevated):
 
 ```powershell
-.\dist\apostrip-single\apostrip-controller.exe --install --endpoint "{...}" --slot efx
-.\dist\apostrip-single\apostrip-controller.exe --uninstall --endpoint "{...}"
+.\dist\apostrip-single\apostrip.exe --install --endpoint "{...}" --slot efx
+.\dist\apostrip-single\apostrip.exe --uninstall --endpoint "{...}"
 ```
 
 ### Development install
@@ -150,7 +150,7 @@ same commands with the build paths filled in.
 
 ## Controller
 
-Run `apostrip-controller.exe` as the interactive user. It opens the shared block
+Run `apostrip.exe` as the interactive user. It opens the shared block
 at `%ProgramData%\ApoStrip\shared_v1.bin` (created by the installer or by the
 APO). If the APO has not loaded yet, or its heartbeat is stale, the window shows
 **APO not running** and keeps retrying. The controller needs OpenGL 2.0; without

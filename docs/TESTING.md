@@ -34,7 +34,7 @@ Pass: all keys and the backup exist, and `Audiosrv` restarted without error.
 
 ## 2. APO loads in audiodg
 
-1. Start `apostrip-controller.exe` and leave it open.
+1. Start `apostrip.exe` and leave it open.
 2. Open a capture stream (Voice Recorder, Teams test call, or anything except
    `wavproc`, which bypasses the APO).
 3. Confirm the controller stops showing **APO not running** and the heartbeat
@@ -150,7 +150,7 @@ Pass: the endpoint is back to its original state and audio is unaffected.
 
 ## 9. Single-file controller install (fresh PC)
 
-1. Run `.\scripts\package.ps1`. Confirm `dist\apostrip-single\apostrip-controller.exe`
+1. Run `.\scripts\package.ps1`. Confirm `dist\apostrip-single\apostrip.exe`
    is produced and its size is about 50 MiB (controller + APO DLL + pinned LSP
    runtime).
 2. Copy only that one exe to the VM. Do not copy the DLL or the LSP runtime.

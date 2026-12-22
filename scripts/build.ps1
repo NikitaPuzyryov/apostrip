@@ -11,7 +11,7 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Write-Host ""
 Write-Host "Artifacts:"
 Get-ChildItem target\release\apostrip.dll,
-              target\release\apostrip-controller.exe,
+              target\release\apostrip.exe,
               target\release\apostrip-installer.exe,
               target\release\wavproc.exe |
     Select-Object Name, Length
