@@ -1,7 +1,7 @@
 # Install the pinned LSP LV2 runtime for the APO and controller.
 #
 #   .\scripts\install-lsp-runtime.ps1
-#   .\scripts\install-lsp-runtime.ps1 -Bundle dist\lsp\lv2\lsp-plugins.lv2 -Version 1.2.37
+#   .\scripts\install-lsp-runtime.ps1 -Bundle dist\lsp\lv2\lsp-plugins.lv2 -Version 1.2.38
 #
 # Copies the bundle to %ProgramData%\ApoStrip\lsp\<version>, points
 # %ProgramData%\ApoStrip\lsp\current at it, and grants LOCAL SERVICE read access
@@ -9,7 +9,7 @@
 
 param(
     [string]$Bundle = "dist\lsp\lv2\lsp-plugins.lv2",
-    [string]$Version = "1.2.37",
+    [string]$Version = "1.2.38",
     [string]$Dest = "C:\ProgramData\ApoStrip\lsp",
     [switch]$NoPause,
     [switch]$Elevated

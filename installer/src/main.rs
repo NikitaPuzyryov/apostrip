@@ -109,7 +109,7 @@ fn run() -> i32 {
 
 fn parse_args(args: &[String]) -> Result<Args, String> {
     let mut out = Args {
-        lsp_version: "1.2.37".to_string(),
+        lsp_version: "1.2.38".to_string(),
         ..Default::default()
     };
     let mut i = 0;

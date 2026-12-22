@@ -39,14 +39,14 @@ derived from `modern.xml`, `lsp-tk-lib` and the plugin UI XML files in the repos
 ### Hosted LSP LV2 runtime
 
 The installed APO also hosts the unmodified LSP LV2 DSP/UI binaries. The pinned
-build is LSP **1.2.37**, fetched and compiled by `scripts/build-lsp.ps1`
-(`lsp-plugins-src-1.2.37.tar.gz`, source SHA256
-`ae7f22b249b41a37db965229ae2ab7237330f83279369f9961277d8bf10d2df4`). The
+build is LSP **1.2.38**, fetched and compiled by `scripts/build-lsp.ps1`
+(`lsp-plugins-src-1.2.38.tar.gz`, source SHA256
+`85f1e6784b3f417551723f92eb03a0f8f3e697f990c8ca93bf9a0427bbe3b22c`). The
 binaries are dynamically loaded, not statically linked; the source archive and
 `COPYING`/`COPYING.LESSER` are kept with the build output, and any redistribution
 must include the corresponding LSP source or a written offer.
 
-The packaged controller embeds the pinned 1.2.37 LV2 DSP/UI DLLs and TTL bundle
+The packaged controller embeds the pinned 1.2.38 LV2 DSP/UI DLLs and TTL bundle
 and installs them under `%ProgramData%\ApoStrip\lsp\<version>`. The same
 LGPL-3.0-or-later terms and source-offer requirement apply; `LICENSE`,
 `LICENSE.LESSER` and `THIRD_PARTY_NOTICES.md` are copied next to the packaged

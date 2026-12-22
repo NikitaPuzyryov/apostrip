@@ -183,7 +183,7 @@ finally {
         if (Test-Path $good) {
             Rename-Item -Path $good -NewName "current"
         } else {
-            $version = if (Test-Path "C:\ProgramData\ApoStrip\lsp\1.2.37") { "1.2.37" } else { $null }
+            $version = if (Test-Path "C:\ProgramData\ApoStrip\lsp\1.2.38") { "1.2.38" } else { $null }
             if ($version) {
                 New-Item -ItemType Junction -Path $current -Target "C:\ProgramData\ApoStrip\lsp\$version" | Out-Null
             }

@@ -303,7 +303,7 @@ written once per `APOProcess` call.
 access, and no logging beyond writing fixed-size records into a preallocated
 lock-free ring.
 
-The APO defaults to the pinned LSP 1.2.37 LV2 chain (`lsp-dsp` feature,
+The APO defaults to the pinned LSP 1.2.38 LV2 chain (`lsp-dsp` feature,
 configured with `to_lsp_ports`) and falls back to the built-in Rust
 `Processor` (configured with `to_processor_config`) when the runtime is absent
 or fails to instantiate. Both implement this pipeline:

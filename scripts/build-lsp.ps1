@@ -1,7 +1,7 @@
 # Fetch and build the LSP LV2 DSP and UI DLLs used by ApoStrip.
 #
 #   .\scripts\build-lsp.ps1
-#   .\scripts\build-lsp.ps1 -Version 1.2.37 -Force
+#   .\scripts\build-lsp.ps1 -Version 1.2.38 -Force
 #   .\scripts\build-lsp.ps1 -SourceDir C:\Users\me\src\lsp-plugins
 #
 # Output:
@@ -19,7 +19,7 @@
 # artifacts to dist.
 
 param(
-    [string]$Version = "1.2.37",
+    [string]$Version = "1.2.38",
     [int]$Jobs = 0,
     [switch]$Force,
     [switch]$CheckPorts,
@@ -36,7 +36,7 @@ Set-Location $root
 
 # Pinned source archives.  Update these deliberately when bumping LSP.
 $Pinned = @{
-    "1.2.37" = "ae7f22b249b41a37db965229ae2ab7237330f83279369f9961277d8bf10d2df4"
+    "1.2.38" = "85f1e6784b3f417551723f92eb03a0f8f3e697f990c8ca93bf9a0427bbe3b22c"
 }
 $SourceUrl = "https://github.com/lsp-plugins/lsp-plugins/releases/download/$Version/lsp-plugins-src-$Version.tar.gz"
 

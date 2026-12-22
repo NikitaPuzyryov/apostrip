@@ -30,7 +30,7 @@ try {
         throw "LSP runtime not found at $lspDir; run .\scripts\build-lsp.ps1 first"
     }
     $manifest = Join-Path $root "dist\lsp\manifest.json"
-    $lspVersion = "1.2.37"
+    $lspVersion = "1.2.38"
     if (Test-Path $manifest) {
         try {
             $parsed = Get-Content $manifest -Raw | ConvertFrom-Json
@@ -60,7 +60,7 @@ ApoStrip (single file)
 
 This executable embeds:
   - apostrip.dll, with the LSP dynamics chain as the default DSP
-  - the pinned LSP 1.2.37 LV2 runtime (DSP + UI DLLs and TTLs)
+  - the pinned LSP 1.2.38 LV2 runtime (DSP + UI DLLs and TTLs)
 
 The APO falls back to the built-in Rust processor if the LSP runtime is
 missing or LSP fails to instantiate; audio keeps working either way.

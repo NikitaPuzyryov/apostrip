@@ -15,7 +15,7 @@ param(
     [switch]$NoPause,
     [switch]$Elevated,
     [string]$Bundle = "dist\lsp\lv2\lsp-plugins.lv2",
-    [string]$Version = "1.2.37"
+    [string]$Version = "1.2.38"
 )
 
 $ErrorActionPreference = "Stop"

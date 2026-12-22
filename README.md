@@ -76,7 +76,7 @@ The workspace sets `-C target-feature=+crt-static` for the MSVC target so the
 APO has no VC++ runtime dependency.
 
 The installed APO runs the pinned LSP dynamics chain. `.\scripts\build-lsp.ps1`
-fetches and builds LSP 1.2.37 into `dist\lsp`; `package.ps1` embeds that runtime.
+fetches and builds LSP 1.2.38 into `dist\lsp`; `package.ps1` embeds that runtime.
 If it is missing or fails to instantiate, the APO logs `LOG_LSP_FALLBACK` and
 processes with the built-in Rust DSP instead.
 
@@ -85,7 +85,7 @@ processes with the built-in Rust DSP instead.
 ### Single-file build (recommended for distribution)
 
 `.\scripts\package.ps1` builds the APO and embeds it together with the pinned
-LSP 1.2.37 LV2 runtime into `dist\apostrip-single\apostrip-controller.exe`
+LSP 1.2.38 LV2 runtime into `dist\apostrip-single\apostrip-controller.exe`
 (about 50 MiB). Then run the resulting exe as a normal user:
 
 * it shows **Not installed** and opens the setup window on first run;

@@ -29,7 +29,7 @@ if ($Endpoint) { $cliArgs += @("--endpoint", $Endpoint) }
 
 $lspDir = "dist\lsp\lv2\lsp-plugins.lv2"
 if (-not $NoLspRuntime -and (Test-Path (Join-Path $lspDir "lsp-plugins-lv2.dll"))) {
-    $version = "1.2.37"
+    $version = "1.2.38"
     $manifest = "dist\lsp\manifest.json"
     if (Test-Path $manifest) {
         try { $version = [string](Get-Content $manifest -Raw | ConvertFrom-Json).version } catch { }

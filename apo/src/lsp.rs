@@ -310,7 +310,7 @@ fn runtime_paths() -> Result<(PathBuf, PathBuf), LspError> {
     if let Some(program_data) = std::env::var_os("ProgramData") {
         let root = PathBuf::from(program_data).join("ApoStrip").join("lsp");
         candidates.push(root.join("current").join(dll_name));
-        candidates.push(root.join("1.2.37").join(dll_name));
+        candidates.push(root.join("1.2.38").join(dll_name));
     }
     if let Some(program_files) = std::env::var_os("ProgramFiles") {
         candidates.push(

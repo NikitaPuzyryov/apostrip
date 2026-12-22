@@ -29,7 +29,7 @@ pub const MAPPING_SIZE: usize = 1 << 20;
 /// At 48 kHz this is about 2.7 s of mono audio.
 pub const AUDIO_RING_SAMPLES: usize = 1 << 17;
 /// Four LSP stages, each with all control ports up to the pinned LSP build's
-/// highest port index (68 in 1.2.37). Slot values are indexed by LV2 port
+/// highest port index (68 in 1.2.38). Slot values are indexed by LV2 port
 /// index, so the controller, APO and native UIs agree on the layout.
 pub const LSP_STAGES: usize = 4;
 pub const LSP_PORT_SLOTS: usize = 80;

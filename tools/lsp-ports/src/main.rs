@@ -7,7 +7,7 @@
 //! version bump a one-command operation:
 //!
 //! ```text
-//! cargo run -p lsp-ports -- --bundle <bundle> --version 1.2.37 --write
+//! cargo run -p lsp-ports -- --bundle <bundle> --version 1.2.38 --write
 //! ```
 //!
 //! `--check` is the release-mode gate: it fails when the checked-in table does

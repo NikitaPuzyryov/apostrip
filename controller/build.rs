@@ -43,7 +43,7 @@ fn embed_lsp(out: &Path) -> String {
         .unwrap_or_else(|e| panic!("cannot pack the LSP runtime at {dir}: {e}"));
     let dest = out.join("LSP_ARCHIVE.bin");
     fs::write(&dest, archive).expect("write LSP_ARCHIVE.bin");
-    let version = env::var("APOSTRIP_LSP_VERSION").unwrap_or_else(|_| "1.2.37".to_string());
+    let version = env::var("APOSTRIP_LSP_VERSION").unwrap_or_else(|_| "1.2.38".to_string());
     format!(
         "pub static LSP_ARCHIVE: Option<&[u8]> = Some(include_bytes!({dest:?}));\n\
          pub static LSP_VERSION: &str = {version:?};\n"

@@ -7,7 +7,7 @@ The controller's **Settings file** menu and the live
 {
   "enabled": true,
   "... ApoStrip fields ...": 0,
-  "lsp_version": "1.2.37",
+  "lsp_version": "1.2.38",
   "lsp_plugins": [
     {
       "stage": "gate",
