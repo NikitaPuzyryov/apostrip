@@ -90,11 +90,16 @@ if (-not (Test-Path $make)) {
     Fail "GNU Make not found under $msys`nInstall mingw-w64-$pkgPrefix-x86_64-make (mingw32-make) or make."
 }
 $make = (Resolve-Path $make).Path
-$strip = Require-Path (Join-Path $toolchainBin "x86_64-w64-mingw32-strip.exe") "MinGW strip" "pacman -S mingw-w64-$pkgPrefix-x86_64-binutils."
-$gccAr = Join-Path $toolchainBin "x86_64-w64-mingw32-gcc-ar.exe"
-if (-not (Test-Path $gccAr)) {
-    Fail "MinGW gcc-ar not found at $gccAr`nInstall mingw-w64-$pkgPrefix-x86_64-gcc."
+function Resolve-ToolchainTool([string]$what, [string]$hint, [string[]]$names) {
+    foreach ($name in $names) {
+        $candidate = Join-Path $toolchainBin $name
+        if (Test-Path $candidate) { return (Resolve-Path $candidate).Path }
+    }
+    Fail "$what not found under $toolchainBin`n$hint"
 }
+$strip = Resolve-ToolchainTool "MinGW strip" "pacman -S mingw-w64-$pkgPrefix-x86_64-binutils." @("x86_64-w64-mingw32-strip.exe", "strip.exe")
+$gccAr = Resolve-ToolchainTool "MinGW gcc-ar" "pacman -S mingw-w64-$pkgPrefix-x86_64-gcc." @("x86_64-w64-mingw32-gcc-ar.exe", "gcc-ar.exe")
+$arTool = [System.IO.Path]::GetFileNameWithoutExtension($gccAr)
 function Enable-LspOptimizations([string]$tree) {
     # LSP's makefiles hard-code -O2 and do not enable LTO. Patch every module's
     # make/tools.mk (the root and all fetched submodules) before configure so
@@ -236,7 +241,7 @@ if (-not (Test-Path (Join-Path $src "modules\lsp-plugin-fw"))) {
     $env:PATH = "$toolchainBin;$($msys)\usr\bin;$env:PATH"
     $env:CC = "gcc"
     $env:CXX = "x86_64-w64-mingw32-g++"
-    $env:AR = "x86_64-w64-mingw32-gcc-ar"
+    $env:AR = $arTool
     $env:PHP = $posixPhp
     $env:MAKE = $posixMake
     $fetch = "cd '$qSrc' && '$qMake' config FEATURES='lv2 ui' PREFIX='$qPrefix' && '$qMake' fetch"
@@ -270,7 +275,7 @@ $posixMake = & $cygpath -u $make
 $env:PATH = "$toolchainBin;$($msys)\usr\bin;$env:PATH"
 $env:CC = "gcc"
 $env:CXX = "x86_64-w64-mingw32-g++"
-$env:AR = "x86_64-w64-mingw32-gcc-ar"
+$env:AR = $arTool
 $env:PHP = $posixPhp
 $env:MAKE = $posixMake
 
