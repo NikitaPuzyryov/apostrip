@@ -33,10 +33,11 @@ shared = { path = "shared" }
 windows = "0.62"
 
 [profile.release]
-# Thin LTO keeps the APO small enough while allowing egui/eframe to build on
-# an 8 GB host. Fat LTO makes rustc exit with STATUS_STACK_BUFFER_OVERRUN.
-lto = "thin"
+# Fat LTO maximizes cross-crate optimization. It needs enough RAM at link
+# time; if rustc is killed, lower parallelism or raise the host memory.
+lto = "fat"
 codegen-units = 1
 opt-level = 3
+debug = false
 # catch_unwind is a hard requirement for every FFI entry point.
 panic = "unwind"

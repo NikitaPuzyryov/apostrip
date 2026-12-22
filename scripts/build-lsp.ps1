@@ -90,6 +90,36 @@ if (-not (Test-Path $make)) {
     Fail "GNU Make not found under $msys`nInstall mingw-w64-$pkgPrefix-x86_64-make (mingw32-make) or make."
 }
 $make = (Resolve-Path $make).Path
+$strip = Require-Path (Join-Path $toolchainBin "x86_64-w64-mingw32-strip.exe") "MinGW strip" "pacman -S mingw-w64-$pkgPrefix-x86_64-binutils."
+$gccAr = Join-Path $toolchainBin "x86_64-w64-mingw32-gcc-ar.exe"
+if (-not (Test-Path $gccAr)) {
+    Fail "MinGW gcc-ar not found at $gccAr`nInstall mingw-w64-$pkgPrefix-x86_64-gcc."
+}
+function Enable-LspOptimizations([string]$tree) {
+    # LSP's makefiles hard-code -O2 and do not enable LTO. Patch every module's
+    # make/tools.mk (the root and all fetched submodules) before configure so
+    # the generated .config.mk carries the optimized flags everywhere.
+    $files = @(Get-ChildItem -LiteralPath $tree -Filter "tools.mk" -Recurse -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Directory.Name -eq "make" })
+    if ($files.Count -eq 0) { Fail "no LSP make/tools.mk found under $tree" }
+    foreach ($file in $files) {
+        $text = [System.IO.File]::ReadAllText($file.FullName)
+        $updated = $text
+        $updated = [regex]::Replace($updated, '(?m)^([ \t]*NOARCH_CFLAGS[ \t]*\+=)[ \t]*-O2([ \t]*\r?)$', '$1 -O3 -flto$2')
+        $updated = [regex]::Replace($updated, '(?m)^([ \t]*NOARCH_CXXFLAGS[ \t]*\+=)[ \t]*-O2([ \t]*\r?)$', '$1 -O3 -flto$2')
+        $updated = [regex]::Replace($updated, '(?m)^([ \t]*FLAG_GC_SECTIONS[ \t]*:=[ \t]*-Wl,--gc-sections)([ \t]*\r?)$', '$1 -flto$2')
+        $hasCompile = ($updated -match '(?m)^[ \t]*NOARCH_CFLAGS[ \t]*\+=.*-O3 -flto') -and
+                      ($updated -match '(?m)^[ \t]*NOARCH_CXXFLAGS[ \t]*\+=.*-O3 -flto')
+        $hasLink = $updated -match '(?m)^[ \t]*FLAG_GC_SECTIONS[ \t]*:=.*-flto'
+        if (-not $hasCompile -or -not $hasLink) {
+            Fail "could not enable -O3 -flto in $($file.FullName)"
+        }
+        if ($updated -ne $text) {
+            [System.IO.File]::WriteAllText($file.FullName, $updated)
+        }
+    }
+    Write-Host "Enabled -O3 -flto in $($files.Count) LSP makefiles."
+}
 if (-not (Test-Path $Php)) {
     $phpCandidates = @()
     $phpOnPath = Get-Command php.exe -ErrorAction SilentlyContinue
@@ -206,6 +236,7 @@ if (-not (Test-Path (Join-Path $src "modules\lsp-plugin-fw"))) {
     $env:PATH = "$toolchainBin;$($msys)\usr\bin;$env:PATH"
     $env:CC = "gcc"
     $env:CXX = "x86_64-w64-mingw32-g++"
+    $env:AR = "x86_64-w64-mingw32-gcc-ar"
     $env:PHP = $posixPhp
     $env:MAKE = $posixMake
     $fetch = "cd '$qSrc' && '$qMake' config FEATURES='lv2 ui' PREFIX='$qPrefix' && '$qMake' fetch"
@@ -218,6 +249,17 @@ if (-not (Test-Path (Join-Path $src "modules\lsp-plugin-fw"))) {
     if ($code -ne 0) { Fail "make fetch failed; see $logPath" }
 }
 
+Enable-LspOptimizations $src
+
+$optMarker = Join-Path $cacheDir "build-flags.txt"
+$optFlags = "-O3 -flto"
+$oldFlags = if (Test-Path $optMarker) { (Get-Content -Raw $optMarker).Trim() } else { "" }
+if ($oldFlags -ne $optFlags) {
+    Write-Host "LSP optimization flags changed; clearing old build objects..."
+    Remove-Item (Join-Path $src ".build") -Recurse -Force -ErrorAction SilentlyContinue
+    Set-Content -Path $optMarker -Value $optFlags -Encoding ASCII
+}
+
 $posixSrc = & $cygpath -u $src
 $posixPrefix = & $cygpath -u $prefix
 $posixPhp = & $cygpath -u $php
@@ -228,6 +270,7 @@ $posixMake = & $cygpath -u $make
 $env:PATH = "$toolchainBin;$($msys)\usr\bin;$env:PATH"
 $env:CC = "gcc"
 $env:CXX = "x86_64-w64-mingw32-g++"
+$env:AR = "x86_64-w64-mingw32-gcc-ar"
 $env:PHP = $posixPhp
 $env:MAKE = $posixMake
 
@@ -273,11 +316,17 @@ $uiDll = Join-Path $destBundle "lsp-plugins-lv2ui.dll"
 if (-not (Test-Path $dspDll)) { Fail "DSP DLL missing from the installed bundle" }
 if (-not (Test-Path $uiDll)) { Fail "UI DLL missing from the installed bundle" }
 
+foreach ($dll in @($dspDll, $uiDll)) {
+    & $strip --strip-unneeded $dll
+    if ($LASTEXITCODE -ne 0) { Fail "strip failed for $dll with exit $LASTEXITCODE" }
+}
+Write-Host "Stripped LSP DLL symbols and debug info."
+
 $manifest = [ordered]@{
     version = $Version
     source = $SourceUrl
     source_sha256 = if ($Pinned.ContainsKey($Version)) { $Pinned[$Version] } else { $null }
-    build = "MSYS2 MinGW-w64, FEATURES='lv2 ui'"
+    build = "MSYS2 MinGW-w64, FEATURES='lv2 ui', -O3 -flto, stripped"
     files = [ordered]@{
         "lv2/lsp-plugins.lv2/lsp-plugins-lv2.dll" = (Get-FileHash $dspDll -Algorithm SHA256).Hash.ToLower()
         "lv2/lsp-plugins.lv2/lsp-plugins-lv2ui.dll" = (Get-FileHash $uiDll -Algorithm SHA256).Hash.ToLower()
