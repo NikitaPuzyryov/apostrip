@@ -72,6 +72,24 @@ jobs:
         if: steps.lsp-bundle.outputs.cache-hit != 'true'
         shell: pwsh
         run: .\scripts\build-lsp.ps1 -CheckPorts -CacheRoot "${{ runner.temp }}/apostrip-lsp"
+      - name: Report LSP build failure
+        if: failure()
+        shell: pwsh
+        run: |
+          $log = Get-ChildItem "${{ runner.temp }}/apostrip-lsp" -Recurse -Filter 'build-*.log' -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $log) {
+            Write-Host "::error::No LSP build log found"
+            exit 0
+          }
+          Write-Host "LSP build log: $($log.FullName)"
+          $lines = Get-Content -LiteralPath $log.FullName
+          $hits = @($lines | Select-String -Pattern 'error:|Error [0-9]|\*\*\* |FAILED|BUILD-LSP' -CaseSensitive:$false |
+            Select-Object -Last 60 | ForEach-Object { $_.Line })
+          if ($hits.Count -eq 0) { $hits = @($lines | Select-Object -Last 60) }
+          $msg = ($hits -join "`n").Replace('%','%25').Replace("`r",'').Replace("`n",'%0A')
+          if ($msg.Length -gt 60000) { $msg = $msg.Substring($msg.Length - 60000) }
+          Write-Host "::error::$msg"
       - name: Verify LSP bundle and port table
         shell: pwsh
         run: |
