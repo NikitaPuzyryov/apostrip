@@ -101,29 +101,31 @@ $strip = Resolve-ToolchainTool "MinGW strip" "pacman -S mingw-w64-$pkgPrefix-x86
 $gccAr = Resolve-ToolchainTool "MinGW gcc-ar" "pacman -S mingw-w64-$pkgPrefix-x86_64-gcc." @("x86_64-w64-mingw32-gcc-ar.exe", "gcc-ar.exe")
 $arTool = [System.IO.Path]::GetFileNameWithoutExtension($gccAr)
 function Enable-LspOptimizations([string]$tree) {
-    # LSP's makefiles hard-code -O2 and do not enable LTO. Patch every module's
-    # make/tools.mk (the root and all fetched submodules) before configure so
-    # the generated .config.mk carries the optimized flags everywhere.
+    # LSP's makefiles hard-code -O2. Patch every module's make/tools.mk (the
+    # root and all fetched submodules) before configure so the generated
+    # .config.mk carries -O3 everywhere.  LTO is deliberately not enabled:
+    # MSYS2 GCC 16.2's LTO crashes while linking LSP 1.2.38 (zstd decoder ICE
+    # in lto1 on Windows, segfault under Wine).
     $files = @(Get-ChildItem -LiteralPath $tree -Filter "tools.mk" -Recurse -File -ErrorAction SilentlyContinue |
         Where-Object { $_.Directory.Name -eq "make" })
     if ($files.Count -eq 0) { Fail "no LSP make/tools.mk found under $tree" }
     foreach ($file in $files) {
         $text = [System.IO.File]::ReadAllText($file.FullName)
         $updated = $text
-        $updated = [regex]::Replace($updated, '(?m)^([ \t]*NOARCH_CFLAGS[ \t]*\+=)[ \t]*-O2([ \t]*\r?)$', '$1 -O3 -flto$2')
-        $updated = [regex]::Replace($updated, '(?m)^([ \t]*NOARCH_CXXFLAGS[ \t]*\+=)[ \t]*-O2([ \t]*\r?)$', '$1 -O3 -flto$2')
-        $updated = [regex]::Replace($updated, '(?m)^([ \t]*FLAG_GC_SECTIONS[ \t]*:=[ \t]*-Wl,--gc-sections)([ \t]*\r?)$', '$1 -flto$2')
-        $hasCompile = ($updated -match '(?m)^[ \t]*NOARCH_CFLAGS[ \t]*\+=.*-O3 -flto') -and
-                      ($updated -match '(?m)^[ \t]*NOARCH_CXXFLAGS[ \t]*\+=.*-O3 -flto')
-        $hasLink = $updated -match '(?m)^[ \t]*FLAG_GC_SECTIONS[ \t]*:=.*-flto'
-        if (-not $hasCompile -or -not $hasLink) {
-            Fail "could not enable -O3 -flto in $($file.FullName)"
+        $updated = [regex]::Replace($updated, '(?m)^([ \t]*NOARCH_CFLAGS[ \t]*\+=)[ \t]*-O[23](?:[ \t]+-flto(?:[ \t]+-ffat-lto-objects)?)?([ \t]*\r?)$', '$1 -O3$2')
+        $updated = [regex]::Replace($updated, '(?m)^([ \t]*NOARCH_CXXFLAGS[ \t]*\+=)[ \t]*-O[23](?:[ \t]+-flto(?:[ \t]+-ffat-lto-objects)?)?([ \t]*\r?)$', '$1 -O3$2')
+        $updated = [regex]::Replace($updated, '(?m)^([ \t]*FLAG_GC_SECTIONS[ \t]*:=[ \t]*-Wl,--gc-sections)(?:[ \t]+-flto)?([ \t]*\r?)$', '$1$2')
+        $updated = [regex]::Replace($updated, '(?m)^([ \t]*(?:HOST_)?EXE_FLAGS[ \t]*:=[ \t]*\$\((?:HOST_)?ARCHITECTURE_CFLAGS\)[ \t]*\$\(NOARCH_EXE_FLAGS\))[ \t]+-fno-lto([ \t]*\r?)$', '$1$2')
+        $hasCompile = ($updated -match '(?m)^[ \t]*NOARCH_CFLAGS[ \t]*\+=.*-O3') -and
+                      ($updated -match '(?m)^[ \t]*NOARCH_CXXFLAGS[ \t]*\+=.*-O3')
+        if (-not $hasCompile) {
+            Fail "could not enable -O3 in $($file.FullName)"
         }
         if ($updated -ne $text) {
             [System.IO.File]::WriteAllText($file.FullName, $updated)
         }
     }
-    Write-Host "Enabled -O3 -flto in $($files.Count) LSP makefiles."
+    Write-Host "Enabled -O3 in $($files.Count) LSP makefiles."
 }
 if (-not (Test-Path $Php)) {
     $phpCandidates = @()
@@ -257,7 +259,7 @@ if (-not (Test-Path (Join-Path $src "modules\lsp-plugin-fw"))) {
 Enable-LspOptimizations $src
 
 $optMarker = Join-Path $cacheDir "build-flags.txt"
-$optFlags = "-O3 -flto"
+$optFlags = "-O3"
 $oldFlags = if (Test-Path $optMarker) { (Get-Content -Raw $optMarker).Trim() } else { "" }
 if ($oldFlags -ne $optFlags) {
     Write-Host "LSP optimization flags changed; clearing old build objects..."
@@ -331,7 +333,7 @@ $manifest = [ordered]@{
     version = $Version
     source = $SourceUrl
     source_sha256 = if ($Pinned.ContainsKey($Version)) { $Pinned[$Version] } else { $null }
-    build = "MSYS2 MinGW-w64, FEATURES='lv2 ui', -O3 -flto, stripped"
+    build = "MSYS2 MinGW-w64, FEATURES='lv2 ui', -O3, stripped"
     files = [ordered]@{
         "lv2/lsp-plugins.lv2/lsp-plugins-lv2.dll" = (Get-FileHash $dspDll -Algorithm SHA256).Hash.ToLower()
         "lv2/lsp-plugins.lv2/lsp-plugins-lv2ui.dll" = (Get-FileHash $uiDll -Algorithm SHA256).Hash.ToLower()
