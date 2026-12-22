@@ -24,8 +24,12 @@ fn embed(name: &str, env_name: &str, out: &Path) -> String {
     match env::var(env_name) {
         Ok(path) => {
             println!("cargo:rerun-if-changed={path}");
+            let bytes = fs::read(&path).unwrap_or_else(|e| panic!("cannot read {path}: {e}"));
+            let compressed = lsp_payload::compress_blob(&bytes)
+                .unwrap_or_else(|e| panic!("cannot compress {path}: {e}"));
             let dest = out.join(format!("{name}.bin"));
-            fs::copy(&path, &dest).unwrap_or_else(|e| panic!("cannot copy {path}: {e}"));
+            fs::write(&dest, compressed)
+                .unwrap_or_else(|e| panic!("cannot write {}: {e}", dest.display()));
             format!("pub static {name}: Option<&[u8]> = Some(include_bytes!({dest:?}));\n")
         }
         Err(_) => format!("pub static {name}: Option<&[u8]> = None;\n"),

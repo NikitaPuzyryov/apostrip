@@ -140,13 +140,14 @@ impl InstallState {
         if self.busy {
             return;
         }
-        let Some(dll) = dll_payload() else {
-            self.error = Some(
-                "This build has no embedded APO DLL and no apostrip.dll next to it. \
-                 Use the packaged single-file build or apostrip-installer.exe."
-                    .to_string(),
-            );
-            return;
+        let dll = match dll_payload() {
+            Ok(dll) => dll,
+            Err(e) => {
+                self.error = Some(format!(
+                    "{e}. Use the packaged single-file build or apostrip-installer.exe."
+                ));
+                return;
+            }
         };
         let Some(endpoint) = self.selected.clone() else {
             self.error = Some("Select a recording device first.".to_string());
@@ -163,7 +164,7 @@ impl InstallState {
         let exe = std::env::current_exe().unwrap_or_default();
         let elevated = win::is_elevated();
         // The elevated child has the embedded payload (or its own dist
-        // fallback); do not copy 41 MiB in the unelevated parent.
+        // fallback); do not copy the LSP archive in the unelevated parent.
         let lsp = if elevated { lsp_payload_owned() } else { None };
 
         std::thread::spawn(move || {
@@ -500,7 +501,7 @@ fn run_elevated_args(args: &[String]) -> i32 {
 
     let mut log = Vec::new();
     let result = (|| -> Result<(), String> {
-        let dll = dll_payload().ok_or("no embedded APO DLL and no sibling DLL")?;
+        let dll = dll_payload()?;
         let endpoint = endpoint.ok_or("missing --endpoint")?;
         let lsp = lsp_payload_owned();
         let runtime = lsp
@@ -531,16 +532,16 @@ fn run_elevated_args(args: &[String]) -> i32 {
 
 /// Embedded payload for packaged builds; a sibling DLL for development builds.
 /// shortcut: the sibling fallback is dev-only, the release package always embeds.
-fn dll_payload() -> Option<Vec<u8>> {
+fn dll_payload() -> Result<Vec<u8>, String> {
     if let Some(bytes) = APO_DLL {
-        return Some(bytes.to_vec());
+        return lsp_payload::decompress_blob(bytes);
     }
-    let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
-    ["apostrip.dll"]
-        .iter()
-        .map(|name| dir.join(name))
-        .find(|path| path.is_file())
-        .and_then(|path| std::fs::read(path).ok())
+    let path = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join("apostrip.dll")))
+        .filter(|path| path.is_file())
+        .ok_or_else(|| "no embedded APO DLL and no sibling apostrip.dll".to_string())?;
+    std::fs::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))
 }
 
 /// Embedded runtime for packaged builds; a local `dist\lsp` bundle for

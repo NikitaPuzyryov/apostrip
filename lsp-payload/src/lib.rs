@@ -1,27 +1,35 @@
-//! A tiny uncompressed archive for the pinned LSP LV2 runtime.
+//! A tiny compressed archive for the pinned LSP LV2 runtime.
 //!
 //! The single-file controller embeds the whole `lsp-plugins.lv2` bundle. The
-//! payload is a simple length-prefixed list rather than a zip: the only
-//! consumer is the installer, and the DLLs are already compressed. This keeps
-//! the build script, the installer and the file format dependency-free.
+//! payload is a simple length-prefixed list compressed with zstd rather than a
+//! zip: the only consumer is the installer, so the format can stay
+//! dependency-light and reproducible.
 //!
 //! Layout (little endian):
 //!
 //! ```text
-//! "APSLSP01"
-//! u32 file_count
-//! per file:
-//!   u32 path_len
-//!   path bytes (UTF-8, '/' separators, relative)
-//!   u64 data_len
-//!   data bytes
+//! "APSLSP02"
+//! zstd frame of:
+//!   "APSLSP01"
+//!   u32 file_count
+//!   per file:
+//!     u32 path_len
+//!     path bytes (UTF-8, '/' separators, relative)
+//!     u64 data_len
+//!     data bytes
 //! ```
+//!
+//! `APSLSP01` archives without the outer compressed magic are still accepted.
 
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
+use zstd::stream::{decode_all, encode_all};
+
 pub const MAGIC: &[u8; 8] = b"APSLSP01";
+const COMPRESSED_MAGIC: &[u8; 8] = b"APSLSP02";
+const BLOB_MAGIC: &[u8; 8] = b"APSBLOB1";
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct ExtractReport {
@@ -29,26 +37,55 @@ pub struct ExtractReport {
     pub bytes: u64,
 }
 
-/// Pack every file under `dir` into the archive format. Paths are sorted so
-/// the packaged controller is reproducible for an unchanged bundle.
+/// Pack every file under `dir` into the compressed archive format. Paths are
+/// sorted so the packaged controller is reproducible for an unchanged bundle.
 pub fn pack_dir(dir: &Path) -> io::Result<Vec<u8>> {
     let mut files = Vec::new();
     collect(dir, dir, &mut files)?;
     files.sort_by(|a, b| a.0.cmp(&b.0));
 
-    let mut out = Vec::new();
-    out.extend_from_slice(MAGIC);
-    out.extend_from_slice(&(files.len() as u32).to_le_bytes());
+    let mut raw = Vec::new();
+    raw.extend_from_slice(MAGIC);
+    raw.extend_from_slice(&(files.len() as u32).to_le_bytes());
     for (relative, bytes) in files {
         let path = relative.as_bytes();
         let path_len = u32::try_from(path.len())
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path too long"))?;
-        out.extend_from_slice(&path_len.to_le_bytes());
-        out.extend_from_slice(path);
-        out.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
-        out.extend_from_slice(&bytes);
+        raw.extend_from_slice(&path_len.to_le_bytes());
+        raw.extend_from_slice(path);
+        raw.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
+        raw.extend_from_slice(&bytes);
     }
+
+    let mut out = Vec::new();
+    out.extend_from_slice(COMPRESSED_MAGIC);
+    out.extend_from_slice(&zstd_compress(&raw)?);
     Ok(out)
+}
+
+/// Compress a standalone embedded blob (the APO DLL) with zstd.
+pub fn compress_blob(data: &[u8]) -> io::Result<Vec<u8>> {
+    let mut out = Vec::new();
+    out.extend_from_slice(BLOB_MAGIC);
+    out.extend_from_slice(&zstd_compress(data)?);
+    Ok(out)
+}
+
+/// Decompress a blob produced by [`compress_blob`].
+pub fn decompress_blob(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let magic = bytes.get(..8).ok_or("embedded payload is truncated")?;
+    if magic != BLOB_MAGIC {
+        return Err("embedded payload has an unknown magic".to_string());
+    }
+    zstd_decompress(&bytes[8..]).map_err(|e| format!("cannot decompress embedded payload: {e}"))
+}
+
+fn zstd_compress(data: &[u8]) -> io::Result<Vec<u8>> {
+    encode_all(data, 22)
+}
+
+fn zstd_decompress(data: &[u8]) -> io::Result<Vec<u8>> {
+    decode_all(data)
 }
 
 fn collect(base: &Path, dir: &Path, out: &mut Vec<(String, Vec<u8>)>) -> io::Result<()> {
@@ -86,6 +123,19 @@ fn collect(base: &Path, dir: &Path, out: &mut Vec<(String, Vec<u8>)>) -> io::Res
 /// is responsible for choosing an empty version directory and for replacing
 /// the `current` pointer.
 pub fn extract(bytes: &[u8], dest: &Path) -> Result<ExtractReport, String> {
+    let magic = bytes.get(..8).ok_or("LSP payload is truncated")?;
+    if magic == COMPRESSED_MAGIC {
+        let raw = zstd_decompress(&bytes[8..])
+            .map_err(|e| format!("cannot decompress LSP payload: {e}"))?;
+        return extract_raw(&raw, dest);
+    }
+    if magic == MAGIC {
+        return extract_raw(bytes, dest);
+    }
+    Err("LSP payload has an unknown magic".to_string())
+}
+
+fn extract_raw(bytes: &[u8], dest: &Path) -> Result<ExtractReport, String> {
     let mut cursor = Cursor::new(bytes);
     let magic = cursor.take(8).ok_or("LSP payload is truncated")?;
     if magic != MAGIC {
@@ -205,6 +255,7 @@ mod tests {
         fs::write(source.join("sub").join("dll.bin"), b"\x00\x01\x02").unwrap();
 
         let archive = pack_dir(&source).unwrap();
+        assert_eq!(&archive[..8], COMPRESSED_MAGIC);
         let report = extract(&archive, &target).unwrap();
         assert_eq!(report.files, 3);
         assert_eq!(fs::read(target.join("manifest.ttl")).unwrap(), b"manifest");
@@ -236,5 +287,15 @@ mod tests {
 
         assert!(extract(b"not an archive", &target).is_err());
         let _ = fs::remove_dir_all(&target);
+    }
+
+    #[test]
+    fn compresses_blobs() {
+        let data = vec![b'A'; 4096];
+        let packed = compress_blob(&data).unwrap();
+        assert_eq!(&packed[..8], BLOB_MAGIC);
+        assert!(packed.len() < data.len());
+        assert_eq!(decompress_blob(&packed).unwrap(), data);
+        assert!(decompress_blob(b"not a blob").is_err());
     }
 }

@@ -8,3 +8,4 @@ description = "Pack and unpack the pinned LSP LV2 runtime for the single-file in
 repository.workspace = true
 
 [dependencies]
+zstd = { version = "0.14", default-features = false }
