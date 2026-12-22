@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 fn main() {
     println!("cargo:rerun-if-env-changed=APOSTRIP_APO_DLL");
     println!("cargo:rerun-if-env-changed=APOSTRIP_LSP_DIR");
+    println!("cargo:rerun-if-env-changed=APOSTRIP_LSP_ARCHIVE");
     println!("cargo:rerun-if-env-changed=APOSTRIP_LSP_VERSION");
 
     let out = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR is set by cargo"));
@@ -37,6 +38,17 @@ fn embed(name: &str, env_name: &str, out: &Path) -> String {
 }
 
 fn embed_lsp(out: &Path) -> String {
+    let version = env::var("APOSTRIP_LSP_VERSION").unwrap_or_else(|_| "1.2.38".to_string());
+    if let Ok(path) = env::var("APOSTRIP_LSP_ARCHIVE") {
+        println!("cargo:rerun-if-changed={path}");
+        let archive = fs::read(&path).unwrap_or_else(|e| panic!("cannot read {path}: {e}"));
+        let dest = out.join("LSP_ARCHIVE.bin");
+        fs::write(&dest, archive).expect("write LSP_ARCHIVE.bin");
+        return format!(
+            "pub static LSP_ARCHIVE: Option<&[u8]> = Some(include_bytes!({dest:?}));\n\
+             pub static LSP_VERSION: &str = {version:?};\n"
+        );
+    }
     let Ok(dir) = env::var("APOSTRIP_LSP_DIR") else {
         return "pub static LSP_ARCHIVE: Option<&[u8]> = None;\n\
                 pub static LSP_VERSION: &str = \"\";\n"
@@ -47,7 +59,6 @@ fn embed_lsp(out: &Path) -> String {
         .unwrap_or_else(|e| panic!("cannot pack the LSP runtime at {dir}: {e}"));
     let dest = out.join("LSP_ARCHIVE.bin");
     fs::write(&dest, archive).expect("write LSP_ARCHIVE.bin");
-    let version = env::var("APOSTRIP_LSP_VERSION").unwrap_or_else(|_| "1.2.38".to_string());
     format!(
         "pub static LSP_ARCHIVE: Option<&[u8]> = Some(include_bytes!({dest:?}));\n\
          pub static LSP_VERSION: &str = {version:?};\n"

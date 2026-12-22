@@ -50,6 +50,11 @@ jobs:
         with:
           path: dist/lsp
           key: lsp-bundle-${{ runner.os }}-${{ hashFiles('scripts/build-lsp.ps1') }}
+      - name: Restore compressed LSP payload
+        uses: actions/cache@v6
+        with:
+          path: dist/lsp/payload.zst
+          key: lsp-payload-${{ runner.os }}-${{ hashFiles('scripts/build-lsp.ps1') }}-${{ hashFiles('lsp-payload/**', 'Cargo.lock') }}
       - name: Restore LSP build tree
         if: steps.lsp-bundle.outputs.cache-hit != 'true'
         uses: actions/cache@v6

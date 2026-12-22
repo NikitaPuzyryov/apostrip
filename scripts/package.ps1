@@ -15,6 +15,7 @@ Set-Location $root
 try {
     $env:APOSTRIP_APO_DLL = $null
     $env:APOSTRIP_LSP_DIR = $null
+    $env:APOSTRIP_LSP_ARCHIVE = $null
     $env:APOSTRIP_LSP_VERSION = $null
 
     if (-not $NoBuild) {
@@ -43,6 +44,25 @@ try {
     $env:APOSTRIP_APO_DLL = (Resolve-Path $dll).ProviderPath
     $env:APOSTRIP_LSP_DIR = (Resolve-Path $lspDir).ProviderPath
     $env:APOSTRIP_LSP_VERSION = $lspVersion
+
+    # Cache the zstd-packed bundle next to the LSP runtime. build-lsp.ps1 and
+    # CI's payload cache normally provide it; pack on demand for older trees.
+    $payload = Join-Path $root "dist\lsp\payload.zst"
+    $payloadFresh = $false
+    if (Test-Path $payload) {
+        $payloadTime = (Get-Item $payload).LastWriteTimeUtc
+        $newest = Get-ChildItem $lspDir -Recurse -File |
+            Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+        $payloadFresh = $newest -and ($payloadTime -ge $newest.LastWriteTimeUtc)
+    }
+    if (-not $payloadFresh) {
+        Write-Host "Packing compressed LSP payload..."
+        Remove-Item $payload -Force -ErrorAction SilentlyContinue
+        & cargo run -q --release --locked -p lsp-payload --bin lsp-pack -- $lspDir $payload
+        if ($LASTEXITCODE -ne 0) { throw "lsp-pack failed with $LASTEXITCODE" }
+    }
+    $env:APOSTRIP_LSP_ARCHIVE = (Resolve-Path $payload).ProviderPath
+
     cargo build --release --locked -p apostrip-controller
     if ($LASTEXITCODE -ne 0) { throw "cargo build failed with $LASTEXITCODE" }
 
@@ -100,5 +120,6 @@ finally {
     # The payload paths are only needed for the controller build above.
     $env:APOSTRIP_APO_DLL = $null
     $env:APOSTRIP_LSP_DIR = $null
+    $env:APOSTRIP_LSP_ARCHIVE = $null
     $env:APOSTRIP_LSP_VERSION = $null
 }
