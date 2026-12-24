@@ -479,7 +479,7 @@ impl App {
             if self.install.status.is_installed() {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
-                        .button("Mic check…")
+                        .button("Calibrate…")
                         .on_hover_text(
                             "Measure your room and your voice, then set the noise gate, \
                              compressor and loudness for you.",

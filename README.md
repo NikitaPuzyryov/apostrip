@@ -45,7 +45,7 @@ you care about.
 | `lsp-meta/` | Portable generated port metadata for the four LSP plugins. |
 | `lsp-payload/` | Pack/unpack the pinned LSP LV2 runtime for the single-file installer. |
 | `apo/` | The `cdylib` loaded by `audiodg.exe`: COM server, format negotiation, RT processing, LSP chain plus Rust fallback. |
-| `controller/` | egui/eframe GUI: graph-only chain view and time/GR graphs, native LSP plugin windows, live meters, presets, mic check, JSON persistence. |
+| `controller/` | egui/eframe GUI: graph-only chain view and time/GR graphs, native LSP plugin windows, live meters, presets, microphone calibration, JSON persistence. |
 | `installer/` | Shared install engine (`apostrip_installer` library) plus the CLI frontend: list capture endpoints, register COM, bind the EFX slot, backup/restore. |
 | `tools/wavproc/` | Offline WAV processor used to verify the Rust DSP without a VM. |
 | `tools/lsp-ui-demo/` | Offline Windows host for LSP DSP/native-UI A/B checks. |
@@ -178,13 +178,14 @@ mapped back to `Settings` with `apostrip_settings::apply_lsp_port` where the
 port is ApoStrip-owned and published through the shared LSP snapshot; changes
 from the APO or controller are pushed into open widgets.
 
-**Mic check…** measures the microphone instead of asking you to set controls by hand. Start
-an app that uses the microphone, stay quiet for two seconds while it measures
-the room, then read the sentence on screen for five seconds. It sets the gate
-above the room and the compressor below the loudest speech block, then corrects
-the makeup so active speech lands at about −18 dBFS RMS. The **Loudness** slider
-is the compressor's makeup gain. The **Quiet mic** preset does the same job
-without measuring (−55 dBFS gate, −32 dBFS compressor at 2.5:1, +12 dB makeup).
+**Calibrate:** measures the microphone instead of asking you to set controls by
+hand. Start an app that uses the microphone, stay quiet for two seconds while it
+measures the room, then read the sentence on screen until the bar finishes
+(about seven seconds). It sets the gate above the room and the compressor below
+the loudest speech block, then corrects the makeup so active speech lands at
+about −18 dBFS RMS. The **Loudness** slider is the compressor's makeup gain.
+The **Quiet mic** preset does the same job without measuring (−55 dBFS gate,
+−32 dBFS compressor at 2.5:1, +12 dB makeup).
 
 ## Offline verification
 

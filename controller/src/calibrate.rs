@@ -130,6 +130,7 @@ pub struct Calibrator {
     close_requested: bool,
     phase: Phase,
     started: Instant,
+    reading_started: Instant,
     noise_samples: Vec<f32>,
     speech_samples: Vec<f32>,
     output_samples: Vec<f32>,
@@ -153,6 +154,7 @@ impl Calibrator {
             close_requested: false,
             phase: Phase::Idle,
             started: Instant::now(),
+            reading_started: Instant::now(),
             noise_samples: Vec::new(),
             speech_samples: Vec::new(),
             output_samples: Vec::new(),
@@ -245,17 +247,13 @@ impl Calibrator {
                 progress(ui, self.started, QUIET);
                 level_bar(ui, meters.in_peak_l_db);
             }
-            Phase::Speak => {
-                ui.label(egui::RichText::new("Now read this out loud.").strong());
+            Phase::Speak | Phase::Confirm => {
+                ui.label(
+                    egui::RichText::new("Read this out loud until the bar finishes.").strong(),
+                );
                 ui.label(READING);
-                progress(ui, self.started, SPEAK);
+                progress(ui, self.reading_started, SPEAK + CONFIRM);
                 level_bar(ui, meters.in_peak_l_db);
-            }
-            Phase::Confirm => {
-                ui.label(egui::RichText::new("Keep reading for a moment.").strong());
-                ui.label(READING);
-                progress(ui, self.started, CONFIRM);
-                level_bar(ui, meters.out_peak_l_db);
             }
             Phase::Done => self.done(ui, settings),
         }
@@ -287,6 +285,7 @@ impl Calibrator {
                     self.noise_db = percentile(&mut self.noise_samples, 0.95);
                     self.phase = Phase::Speak;
                     self.started = Instant::now();
+                    self.reading_started = self.started;
                 }
             }
             Phase::Speak => {
