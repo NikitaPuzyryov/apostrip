@@ -101,25 +101,18 @@ fn install_lsp_runtime(lsp: &LspRuntime<'_>, log: &mut Vec<String>) -> Result<()
     let dsp = dest.join("lsp-plugins-lv2.dll");
     let ui = dest.join("lsp-plugins-lv2ui.dll");
 
-    if dsp.is_file() && ui.is_file() {
-        log.push(format!(
-            "LSP runtime {version} already present at {}.",
-            dest.display()
-        ));
-    } else {
-        remove_current(&root, log);
-        if dest.exists() {
-            std::fs::remove_dir_all(&dest)
-                .map_err(|e| format!("cannot replace {}: {e}", dest.display()))?;
-        }
-        let report = lsp_payload::extract(lsp.archive, &dest)?;
-        log.push(format!(
-            "Installed LSP runtime {version}: {} files, {:.1} MiB at {}.",
-            report.files,
-            report.bytes as f64 / (1024.0 * 1024.0),
-            dest.display()
-        ));
+    remove_current(&root, log);
+    if dest.exists() {
+        std::fs::remove_dir_all(&dest)
+            .map_err(|e| format!("cannot replace {}: {e}", dest.display()))?;
     }
+    let report = lsp_payload::extract(lsp.archive, &dest)?;
+    log.push(format!(
+        "Installed LSP runtime {version}: {} files, {:.1} MiB at {}.",
+        report.files,
+        report.bytes as f64 / (1024.0 * 1024.0),
+        dest.display()
+    ));
     if !dsp.is_file() || !ui.is_file() {
         return Err(format!(
             "the LSP runtime at {} is incomplete (missing the DSP or UI DLL)",
@@ -128,6 +121,7 @@ fn install_lsp_runtime(lsp: &LspRuntime<'_>, log: &mut Vec<String>) -> Result<()
     }
 
     ensure_current(&root, &dest, log)?;
+    grant_lsp_access(&root, log)?;
     let current_dll = root.join("current").join("lsp-plugins-lv2.dll");
     if !current_dll.is_file() {
         return Err(format!(
@@ -168,6 +162,33 @@ fn ensure_current(root: &Path, dest: &Path, log: &mut Vec<String>) -> Result<(),
         ));
     }
     log.push(format!("LSP current -> {}.", dest.display()));
+    Ok(())
+}
+
+fn grant_lsp_access(root: &Path, log: &mut Vec<String>) -> Result<(), String> {
+    for sid in ["*S-1-5-19", "*S-1-5-32-545"] {
+        let grant = format!("{sid}:(OI)(CI)RX");
+        let output = Command::new("icacls.exe")
+            .arg(root)
+            .arg("/grant")
+            .arg(&grant)
+            .arg("/T")
+            .arg("/Q")
+            .output()
+            .map_err(|e| format!("cannot run icacls: {e}"))?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            let detail = if stderr.is_empty() {
+                String::from_utf8_lossy(&output.stdout).trim().to_string()
+            } else {
+                stderr
+            };
+            return Err(format!(
+                "cannot grant LSP runtime access to {sid}: {detail}"
+            ));
+        }
+    }
+    log.push("Granted LOCAL SERVICE and Users read access to the LSP runtime.".to_string());
     Ok(())
 }
 

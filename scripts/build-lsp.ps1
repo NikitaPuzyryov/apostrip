@@ -126,6 +126,26 @@ function Enable-LspOptimizations([string]$tree) {
         }
     }
     Write-Host "Enabled -O3 in $($files.Count) LSP makefiles."
+
+    $mkFiles = @(Get-ChildItem -LiteralPath $tree -Filter "modules.mk" -Recurse -File -ErrorAction SilentlyContinue)
+    $patched = 0
+    foreach ($file in $mkFiles) {
+        $text = [System.IO.File]::ReadAllText($file.FullName)
+        if ($text -match 'LIBPTHREAD_LDFLAGS[ \t]*:=[^\r\n]*-lwinpthread') {
+            $patched++
+            continue
+        }
+        $updated = [regex]::Replace(
+            $text,
+            '(?m)^([ \t]*LIBPTHREAD_LDFLAGS[ \t]*:=[ \t]*)-lpthread([ \t]*\r?)$',
+            '$1-Wl,-Bstatic,--whole-archive -lwinpthread -Wl,--no-whole-archive,-Bdynamic$2')
+        if ($updated -ne $text) {
+            [System.IO.File]::WriteAllText($file.FullName, $updated)
+            $patched++
+        }
+    }
+    if ($patched -eq 0) { Fail "no LSP modules.mk with LIBPTHREAD_LDFLAGS found under $tree" }
+    Write-Host "Linked winpthreads statically in $patched LSP modules.mk file(s)."
 }
 if (-not (Test-Path $Php)) {
     $phpCandidates = @()
@@ -259,7 +279,7 @@ if (-not (Test-Path (Join-Path $src "modules\lsp-plugin-fw"))) {
 Enable-LspOptimizations $src
 
 $optMarker = Join-Path $cacheDir "build-flags.txt"
-$optFlags = "-O3"
+$optFlags = "-O3 winpthread-static"
 $oldFlags = if (Test-Path $optMarker) { (Get-Content -Raw $optMarker).Trim() } else { "" }
 if ($oldFlags -ne $optFlags) {
     Write-Host "LSP optimization flags changed; clearing old build objects..."
@@ -333,7 +353,7 @@ $manifest = [ordered]@{
     version = $Version
     source = $SourceUrl
     source_sha256 = if ($Pinned.ContainsKey($Version)) { $Pinned[$Version] } else { $null }
-    build = "MSYS2 MinGW-w64, FEATURES='lv2 ui', -O3, stripped"
+    build = "MSYS2 MinGW-w64, FEATURES='lv2 ui', -O3, stripped, static winpthread"
     files = [ordered]@{
         "lv2/lsp-plugins.lv2/lsp-plugins-lv2.dll" = (Get-FileHash $dspDll -Algorithm SHA256).Hash.ToLower()
         "lv2/lsp-plugins.lv2/lsp-plugins-lv2ui.dll" = (Get-FileHash $uiDll -Algorithm SHA256).Hash.ToLower()
@@ -357,6 +377,9 @@ $portArgs = @("run", "-q", "-p", "lsp-ports", "--", "--bundle", $destBundle, "--
 if ($CheckPorts) { $portArgs += "--check" } else { $portArgs += "--write" }
 & cargo @portArgs
 if ($LASTEXITCODE -ne 0) { Fail "lsp-ports failed; run it manually and review lsp-meta\src\generated.rs" }
+
+Write-Host "Verifying the bundle is self-contained..."
+& (Join-Path $PSScriptRoot "check-lsp-bundle.ps1") -Bundle $destBundle -Manifest $manifestPath
 
 Write-Host ""
 Write-Host "LSP runtime:"

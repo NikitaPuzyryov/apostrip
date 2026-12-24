@@ -58,7 +58,9 @@ try {
 # controller-side shadow UI.  Use well-known SIDs so localized group names do
 # not break the ACL.
 & icacls $Dest /grant "*S-1-5-19:(OI)(CI)RX" /T /Q | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "cannot grant LOCAL SERVICE read access to $Dest" }
 & icacls $Dest /grant "*S-1-5-32-545:(OI)(CI)RX" /T /Q | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "cannot grant Users read access to $Dest" }
 
 $stateKey = "HKLM:\SOFTWARE\ApoStrip"
 if (-not (Test-Path $stateKey)) {

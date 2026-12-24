@@ -99,11 +99,7 @@ jobs:
         shell: pwsh
         run: |
           $bundle = "dist/lsp/lv2/lsp-plugins.lv2"
-          foreach ($file in @("lsp-plugins-lv2.dll", "lsp-plugins-lv2ui.dll", "manifest.ttl")) {
-              if (-not (Test-Path (Join-Path $bundle $file))) {
-                  throw "LSP bundle is missing $file"
-              }
-          }
+          & .\scripts\check-lsp-bundle.ps1 -Bundle $bundle
           $manifest = Get-Content "dist/lsp/manifest.json" -Raw | ConvertFrom-Json
           $version = [string]$manifest.version
           if (-not $version) { throw "LSP manifest has no version" }
