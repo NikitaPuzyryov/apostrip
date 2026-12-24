@@ -109,6 +109,7 @@ function Enable-LspOptimizations([string]$tree) {
     $files = @(Get-ChildItem -LiteralPath $tree -Filter "tools.mk" -Recurse -File -ErrorAction SilentlyContinue |
         Where-Object { $_.Directory.Name -eq "make" })
     if ($files.Count -eq 0) { Fail "no LSP make/tools.mk found under $tree" }
+    $staticLinked = 0
     foreach ($file in $files) {
         $text = [System.IO.File]::ReadAllText($file.FullName)
         $updated = $text
@@ -121,31 +122,23 @@ function Enable-LspOptimizations([string]$tree) {
         if (-not $hasCompile) {
             Fail "could not enable -O3 in $($file.FullName)"
         }
+        if ($updated -match '(?m)^[ \t]*NOARCH_SO_FLAGS[ \t]*\+= -static-libgcc -static-libstdc\+\+[ \t]*\r?$') {
+            $updated = [regex]::Replace(
+                $updated,
+                '(?m)^([ \t]*NOARCH_SO_FLAGS[ \t]*\+= -static-libgcc -static-libstdc\+\+)([ \t]*\r?)$',
+                '$1 -Wl,-Bstatic,--whole-archive -lwinpthread -Wl,--no-whole-archive,-Bdynamic$2')
+            $staticLinked++
+        } elseif ($updated -match '(?m)^[ \t]*NOARCH_SO_FLAGS[ \t]*\+=.*-lwinpthread') {
+            $staticLinked++
+        }
         if ($updated -ne $text) {
             [System.IO.File]::WriteAllText($file.FullName, $updated)
         }
     }
-    Write-Host "Enabled -O3 in $($files.Count) LSP makefiles."
-
-    $mkFiles = @(Get-ChildItem -LiteralPath $tree -Filter "modules.mk" -Recurse -File -ErrorAction SilentlyContinue)
-    $patched = 0
-    foreach ($file in $mkFiles) {
-        $text = [System.IO.File]::ReadAllText($file.FullName)
-        if ($text -match 'LIBPTHREAD_LDFLAGS[ \t]*:=[^\r\n]*-lwinpthread') {
-            $patched++
-            continue
-        }
-        $updated = [regex]::Replace(
-            $text,
-            '(?m)^([ \t]*LIBPTHREAD_LDFLAGS[ \t]*:=[ \t]*)-lpthread([ \t]*\r?)$',
-            '$1-Wl,-Bstatic,--whole-archive -lwinpthread -Wl,--no-whole-archive,-Bdynamic$2')
-        if ($updated -ne $text) {
-            [System.IO.File]::WriteAllText($file.FullName, $updated)
-            $patched++
-        }
+    if ($staticLinked -eq 0) {
+        Fail "could not add static winpthread flags to any LSP tools.mk under $tree"
     }
-    if ($patched -eq 0) { Fail "no LSP modules.mk with LIBPTHREAD_LDFLAGS found under $tree" }
-    Write-Host "Linked winpthreads statically in $patched LSP modules.mk file(s)."
+    Write-Host "Enabled -O3 and static winpthreads in $($files.Count) LSP makefiles."
 }
 if (-not (Test-Path $Php)) {
     $phpCandidates = @()
@@ -279,7 +272,7 @@ if (-not (Test-Path (Join-Path $src "modules\lsp-plugin-fw"))) {
 Enable-LspOptimizations $src
 
 $optMarker = Join-Path $cacheDir "build-flags.txt"
-$optFlags = "-O3 winpthread-static"
+$optFlags = "-O3 winpthread-static-so"
 $oldFlags = if (Test-Path $optMarker) { (Get-Content -Raw $optMarker).Trim() } else { "" }
 if ($oldFlags -ne $optFlags) {
     Write-Host "LSP optimization flags changed; clearing old build objects..."
