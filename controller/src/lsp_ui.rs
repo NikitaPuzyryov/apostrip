@@ -43,8 +43,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CallWindowProcW, DefWindowProcW, DispatchMessageW, GetCursorPos, GetMessageW, GetWindowRect,
     IsWindow, IsWindowVisible, KillTimer, MoveWindow, SetCursorPos, SetForegroundWindow, SetTimer,
-    SetWindowLongPtrW, SetWindowTextW, ShowWindow, TranslateMessage, GWLP_WNDPROC, MSG, SC_CLOSE,
-    SW_HIDE, SW_SHOW, WM_CLOSE, WM_SYSCOMMAND, WM_TIMER, WNDPROC,
+    SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, TranslateMessage, GWLP_WNDPROC,
+    HWND_NOTOPMOST, MSG, SC_CLOSE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE, SW_SHOW,
+    WM_CLOSE, WM_SYSCOMMAND, WM_TIMER, WNDPROC,
 };
 
 const MAX_BLOCK: usize = 1024;
@@ -1083,6 +1084,18 @@ impl Host {
                 true,
             );
             let _ = ShowWindow(widget, SW_SHOW);
+            // LSP's WinWindow::show() inserts the top-level window with
+            // HWND_TOPMOST. Clear that so plugin windows obey normal z-order
+            // and can be covered by other applications.
+            let _ = SetWindowPos(
+                widget,
+                Some(HWND_NOTOPMOST),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
         }
         let old_proc = install_close_subclass(widget);
         if old_proc == 0 {
