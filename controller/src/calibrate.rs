@@ -170,6 +170,9 @@ pub struct Calibrator {
     active_out_db: f32,
     gain_peak_db: f32,
     gain_peak_at: Instant,
+    windows_level: Option<Result<crate::mic_level::LevelInfo, String>>,
+    windows_level_checked: Instant,
+    gain_error: Option<String>,
     result: Option<Calibration>,
     warning: Option<String>,
 }
@@ -196,6 +199,9 @@ impl Calibrator {
             active_out_db: -120.0,
             gain_peak_db: -120.0,
             gain_peak_at: Instant::now(),
+            windows_level: None,
+            windows_level_checked: Instant::now(),
+            gain_error: None,
             result: None,
             warning: None,
         }
@@ -207,11 +213,13 @@ impl Calibrator {
 
     /// Draw the window and apply the result. Returns `true` when a setting
     /// changed. `running` is false while the APO is not processing audio.
+    #[allow(clippy::too_many_arguments)]
     pub fn ui(
         &mut self,
         ctx: &egui::Context,
         settings: &mut Settings,
         meters: &Meters,
+        endpoint: Option<&str>,
         display: &MeterDisplay,
         running: bool,
     ) -> bool {
@@ -226,7 +234,7 @@ impl Calibrator {
             .default_width(450.0)
             .open(&mut open)
             .show(ctx, |ui| {
-                self.window(ui, settings, meters, display, running)
+                self.window(ui, settings, meters, endpoint, display, running)
             });
         if self.close_requested {
             self.close_requested = false;
@@ -240,11 +248,13 @@ impl Calibrator {
         changed
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn window(
         &mut self,
         ui: &mut egui::Ui,
         settings: &mut Settings,
         meters: &Meters,
+        endpoint: Option<&str>,
         display: &MeterDisplay,
         running: bool,
     ) {
@@ -281,7 +291,7 @@ impl Calibrator {
                     ui.colored_label(egui::Color32::from_rgb(220, 70, 70), warning);
                 }
             }
-            Phase::Gain => self.gain_stage(ui, display),
+            Phase::Gain => self.gain_stage(ui, endpoint, display),
             Phase::Quiet => {
                 ui.label(egui::RichText::new("Stay quiet for a moment.").strong());
                 ui.label("Let the room settle; do not speak or type.");
@@ -300,12 +310,16 @@ impl Calibrator {
         }
     }
 
-    fn gain_stage(&mut self, ui: &mut egui::Ui, display: &MeterDisplay) {
+    fn gain_stage(&mut self, ui: &mut egui::Ui, endpoint: Option<&str>, display: &MeterDisplay) {
         ui.label(egui::RichText::new("Check your raw input level.").strong());
         ui.label(
             "Read this out loud in your normal call voice, including a louder word or \
-             two. Adjust the microphone level in Windows Sound settings or with the gain \
-             dial on a USB mic / audio interface until loud peaks reach the green band.",
+             two. Adjust the gain dial on a USB mic / audio interface until loud peaks \
+             reach the green band.",
+        );
+        ui.small(
+            "If the Windows level button below is amber, click it to set the Windows \
+             input level to 0 dB first.",
         );
         ui.small("The green band is -24 to -0.5 dBFS: 0.5 to 24 dB of headroom.");
         ui.add_space(4.0);
@@ -320,8 +334,7 @@ impl Calibrator {
             GainHint::Low => (
                 egui::Color32::from_rgb(220, 190, 60),
                 format!(
-                    "Peak {:.1} dBFS is low — raise the mic level in Windows Sound \
-                     settings or on the mic/interface gain dial.",
+                    "Peak {:.1} dBFS is low - raise the mic / interface gain dial.",
                     self.gain_peak_db
                 ),
             ),
@@ -335,19 +348,81 @@ impl Calibrator {
             GainHint::NearCeiling => (
                 egui::Color32::from_rgb(220, 190, 60),
                 format!(
-                    "Peak {:.1} dBFS is close to 0 dBFS — lower the mic level in Windows \
-                     Sound settings or on the mic/interface gain dial.",
+                    "Peak {:.1} dBFS is close to 0 dBFS - lower the mic / interface gain \
+                     dial or set the Windows level to 0 dB below.",
                     self.gain_peak_db
                 ),
             ),
         };
         ui.colored_label(color, text);
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
+        ui.add_space(4.0);
+        self.refresh_windows_level(endpoint);
+        let (enabled, label, color, hover) = match &self.windows_level {
+            Some(Ok(info)) if info.level_db.abs() <= 0.05 => (
+                false,
+                format!("Windows level: {:.1} dB", info.level_db),
+                egui::Color32::from_rgb(70, 200, 90),
+                "The Windows microphone level is already 0 dB.".to_string(),
+            ),
+            Some(Ok(info)) => (
+                true,
+                format!(
+                    "Windows level: {:+.1} dB - not 0 dB (click to set to 0)",
+                    info.level_db
+                ),
+                egui::Color32::from_rgb(220, 190, 60),
+                "Set this microphone's Windows Levels slider to 0 dB. \
+                 Hardware gain dials are not changed."
+                    .to_string(),
+            ),
+            Some(Err(error)) => (
+                false,
+                "Windows level unavailable".to_string(),
+                egui::Color32::from_rgb(160, 170, 190),
+                error.clone(),
+            ),
+            None => (
+                false,
+                "Windows level unavailable".to_string(),
+                egui::Color32::from_rgb(160, 170, 190),
+                String::new(),
+            ),
+        };
+        ui.horizontal_wrapped(|ui| {
+            let button = egui::Button::new(egui::RichText::new(label).color(color));
+            if ui
+                .add_enabled(enabled, button)
+                .on_hover_text(hover)
+                .clicked()
+            {
+                match crate::mic_level::set_zero_db(endpoint) {
+                    Ok(_) => {
+                        self.windows_level = Some(crate::mic_level::read_level(endpoint));
+                        self.windows_level_checked = Instant::now();
+                        self.gain_error = None;
+                    }
+                    Err(error) => self.gain_error = Some(error),
+                }
+            }
             if ui.button("Continue").clicked() || ui.button("Skip level check").clicked() {
                 self.begin_quiet();
             }
         });
+        if let Some(error) = &self.gain_error {
+            ui.colored_label(
+                egui::Color32::from_rgb(220, 190, 60),
+                format!("Could not set the Windows level: {error}"),
+            );
+        }
+    }
+
+    fn refresh_windows_level(&mut self, endpoint: Option<&str>) {
+        if self.windows_level.is_none()
+            || self.windows_level_checked.elapsed() >= Duration::from_millis(500)
+        {
+            self.windows_level = Some(crate::mic_level::read_level(endpoint));
+            self.windows_level_checked = Instant::now();
+        }
     }
 
     fn begin_quiet(&mut self) {
@@ -372,6 +447,8 @@ impl Calibrator {
         self.phase = Phase::Gain;
         self.gain_peak_db = -120.0;
         self.gain_peak_at = Instant::now();
+        self.windows_level = None;
+        self.gain_error = None;
     }
 
     /// Accumulate meters and move between phases.
@@ -771,7 +848,7 @@ mod tests {
             out_hold_db: -2.0,
         };
         let output = ctx.run_ui(input, |ui| {
-            calibrator.window(ui, settings, &meters, &display, running)
+            calibrator.window(ui, settings, &meters, None, &display, running)
         });
         output.drop_without_applying_deltas();
     }

@@ -211,6 +211,12 @@ speech RMS can be much lower.
   the hardware dial.
 - If the driver only exposes a percentage, use the calibration gain-stage meter
   to find a setting that keeps peaks in the band.
+- The calibration gain stage's Windows level button shows the current endpoint
+  level: it is amber with a "not 0 dB" warning and click-to-set hint when the
+  slider is non-zero, and disabled once it is 0 dB. Clicking it sets the
+  installed capture endpoint's Windows Levels slider to 0 dB through Core
+  Audio, leaves hardware gain dials untouched, and reports the supported dB
+  range if the driver does not allow 0 dB.
 
 ## Offline verification
 

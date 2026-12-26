@@ -8,6 +8,7 @@ mod about;
 mod calibrate;
 mod install;
 mod lsp_ui;
+mod mic_level;
 mod settings;
 mod state;
 
@@ -691,10 +692,12 @@ impl eframe::App for App {
         self.about.show(&ctx);
 
         let meter_display = self.editor.meter_display();
+        let endpoint = self.install.status.endpoint.clone();
         self.calibrate.ui(
             &ctx,
             &mut self.settings,
             &self.meters,
+            endpoint.as_deref(),
             &meter_display,
             active,
         );

@@ -414,7 +414,8 @@ controls live in the native LSP LV2 windows hosted by `lsp-host`:
   right-click Copy menu);
 * **Calibrate...** guided wizard: first checks raw-input peak gain staging
   (horizontal copies of the Signal-pane In/Out meters with a −24…−0.5 dBFS
-  target band), then measures room noise and speech, sets the gate, compressor
+  target band), including a Core Audio action to set the installed capture
+  endpoint's Windows level to 0 dB; then measures room noise and speech, sets the gate, compressor
   threshold and makeup, and verifies the output;
 * **APO not running** banner when the mapping is absent or the heartbeat is
   stale;
