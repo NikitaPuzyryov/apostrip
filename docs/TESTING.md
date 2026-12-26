@@ -134,6 +134,19 @@ regulates downward only.
 
 Pass: persistence, migration, presets, stale-heartbeat detection and recovery.
 
+## 6.1 Microphone calibration
+
+1. Open **Calibrate...**. Confirm the first stage shows **In** and **Out**
+   horizontal meters with the same colours, RMS marker and peak-hold cap as the
+   **Signal** pane, and a green target band on **In** from -24 to -0.5 dBFS.
+2. Speak quietly: the status should ask you to raise the microphone level
+   (Windows Sound settings or the mic/interface gain dial); speak loudly into
+   the ceiling: it should warn that peaks are close to 0 dBFS.
+3. Speak at normal call loudness with a louder word: peaks inside the green band
+   should show a green "looks good" status. Press **Continue**.
+4. Confirm the quiet/speak/confirm stages use the same horizontal meters and
+   still set the gate, compressor and loudness as before.
+
 ## 7. Latency
 
 1. With default settings at 48 kHz, read `GetLatency` (or the controller's

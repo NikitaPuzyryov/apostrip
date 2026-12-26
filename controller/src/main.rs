@@ -690,8 +690,14 @@ impl eframe::App for App {
 
         self.about.show(&ctx);
 
-        self.calibrate
-            .ui(&ctx, &mut self.settings, &self.meters, active);
+        let meter_display = self.editor.meter_display();
+        self.calibrate.ui(
+            &ctx,
+            &mut self.settings,
+            &self.meters,
+            &meter_display,
+            active,
+        );
 
         if self.settings != before {
             self.settings = self.settings.sanitized();

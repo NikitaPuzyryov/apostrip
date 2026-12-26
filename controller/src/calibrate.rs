@@ -8,6 +8,7 @@
 
 use std::time::{Duration, Instant};
 
+use apostrip_ui::{theme, Channel, MeterCluster, MeterDisplay};
 use eframe::egui;
 use shared::{Meters, Settings};
 
@@ -24,16 +25,46 @@ const TARGET_ACTIVE_DB: f32 = -18.0;
 /// microphone needs, narrow enough that a silent input cannot turn into hiss.
 const MAKEUP_RANGE: std::ops::RangeInclusive<f32> = -24.0..=36.0;
 
+/// Raw-input gain staging: peaks in this range leave 0.5–24 dB of headroom.
+/// Normal speech RMS can sit much lower and is not the target.
+const GAIN_TARGET_MIN_DB: f32 = -24.0;
+const GAIN_TARGET_MAX_DB: f32 = -0.5;
+/// Peaks below this are treated as "no speech yet" during the gain stage.
+const GAIN_SILENT_DB: f32 = -50.0;
+/// Keep the loudest recent peak visible long enough to read while adjusting.
+const GAIN_PEAK_HOLD: Duration = Duration::from_secs(2);
+
 const READING: &str = "The quick brown fox jumps over the lazy dog, \
                        and keeps reading at a normal volume for a few seconds.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
     Idle,
+    Gain,
     Quiet,
     Speak,
     Confirm,
     Done,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum GainHint {
+    Silent,
+    Low,
+    Good,
+    NearCeiling,
+}
+
+fn gain_hint(peak_db: f32) -> GainHint {
+    if !peak_db.is_finite() || peak_db < GAIN_SILENT_DB {
+        GainHint::Silent
+    } else if peak_db < GAIN_TARGET_MIN_DB {
+        GainHint::Low
+    } else if peak_db <= GAIN_TARGET_MAX_DB {
+        GainHint::Good
+    } else {
+        GainHint::NearCeiling
+    }
 }
 
 /// The three values calibration computes.
@@ -137,6 +168,8 @@ pub struct Calibrator {
     noise_db: f32,
     active_in_db: f32,
     active_out_db: f32,
+    gain_peak_db: f32,
+    gain_peak_at: Instant,
     result: Option<Calibration>,
     warning: Option<String>,
 }
@@ -161,6 +194,8 @@ impl Calibrator {
             noise_db: -120.0,
             active_in_db: -120.0,
             active_out_db: -120.0,
+            gain_peak_db: -120.0,
+            gain_peak_at: Instant::now(),
             result: None,
             warning: None,
         }
@@ -177,6 +212,7 @@ impl Calibrator {
         ctx: &egui::Context,
         settings: &mut Settings,
         meters: &Meters,
+        display: &MeterDisplay,
         running: bool,
     ) -> bool {
         if !self.open {
@@ -187,9 +223,11 @@ impl Calibrator {
         egui::Window::new("Set up your microphone")
             .collapsible(false)
             .resizable(false)
-            .default_width(430.0)
+            .default_width(450.0)
             .open(&mut open)
-            .show(ctx, |ui| self.window(ui, settings, meters, running));
+            .show(ctx, |ui| {
+                self.window(ui, settings, meters, display, running)
+            });
         if self.close_requested {
             self.close_requested = false;
             open = false;
@@ -207,6 +245,7 @@ impl Calibrator {
         ui: &mut egui::Ui,
         settings: &mut Settings,
         meters: &Meters,
+        display: &MeterDisplay,
         running: bool,
     ) {
         if running {
@@ -220,18 +259,19 @@ impl Calibrator {
             );
             ui.label(
                 "Open the app you make calls in (Discord, Zoom, Teams…) or Windows \
-                 Sound settings and speak. The level bar below has to move first.",
+                 Sound settings and speak. The meters below have to move first.",
             );
             ui.add_space(4.0);
-            level_bar(ui, meters.in_peak_l_db);
+            horizontal_meters(ui, display, false);
             return;
         }
 
         match self.phase {
             Phase::Idle => {
                 ui.label(
-                    "This measures your room and your voice, then sets the noise gate, \
-                     the compressor and the loudness. It takes about ten seconds.",
+                    "This checks your raw input level, measures your room and your voice, \
+                     then sets the noise gate, the compressor and the loudness. It takes \
+                     about ten seconds.",
                 );
                 ui.add_space(4.0);
                 if ui.button("Start").clicked() {
@@ -241,11 +281,12 @@ impl Calibrator {
                     ui.colored_label(egui::Color32::from_rgb(220, 70, 70), warning);
                 }
             }
+            Phase::Gain => self.gain_stage(ui, display),
             Phase::Quiet => {
                 ui.label(egui::RichText::new("Stay quiet for a moment.").strong());
                 ui.label("Let the room settle; do not speak or type.");
                 progress(ui, self.started, QUIET);
-                level_bar(ui, meters.in_peak_l_db);
+                horizontal_meters(ui, display, false);
             }
             Phase::Speak | Phase::Confirm => {
                 ui.label(
@@ -253,18 +294,66 @@ impl Calibrator {
                 );
                 ui.label(READING);
                 progress(ui, self.reading_started, SPEAK + CONFIRM);
-                level_bar(ui, meters.in_peak_l_db);
+                horizontal_meters(ui, display, false);
             }
             Phase::Done => self.done(ui, settings),
         }
     }
 
-    fn start(&mut self, settings: &mut Settings) {
-        // Measurement needs the chain to run: a globally bypassed APO does not
-        // update its meters.
-        settings.enabled = true;
+    fn gain_stage(&mut self, ui: &mut egui::Ui, display: &MeterDisplay) {
+        ui.label(egui::RichText::new("Check your raw input level.").strong());
+        ui.label(
+            "Read this out loud in your normal call voice, including a louder word or \
+             two. Adjust the microphone level in Windows Sound settings or with the gain \
+             dial on a USB mic / audio interface until loud peaks reach the green band.",
+        );
+        ui.small("The green band is -24 to -0.5 dBFS: 0.5 to 24 dB of headroom.");
+        ui.add_space(4.0);
+        horizontal_meters(ui, display, true);
+        ui.add_space(2.0);
+        let hint = gain_hint(self.gain_peak_db);
+        let (color, text) = match hint {
+            GainHint::Silent => (
+                egui::Color32::from_rgb(160, 170, 190),
+                "Speak to check your input level.".to_string(),
+            ),
+            GainHint::Low => (
+                egui::Color32::from_rgb(220, 190, 60),
+                format!(
+                    "Peak {:.1} dBFS is low — raise the mic level in Windows Sound \
+                     settings or on the mic/interface gain dial.",
+                    self.gain_peak_db
+                ),
+            ),
+            GainHint::Good => (
+                egui::Color32::from_rgb(70, 200, 90),
+                format!(
+                    "Peaks look good at {:.1} dBFS ({:.1} dB headroom).",
+                    self.gain_peak_db, -self.gain_peak_db
+                ),
+            ),
+            GainHint::NearCeiling => (
+                egui::Color32::from_rgb(220, 190, 60),
+                format!(
+                    "Peak {:.1} dBFS is close to 0 dBFS — lower the mic level in Windows \
+                     Sound settings or on the mic/interface gain dial.",
+                    self.gain_peak_db
+                ),
+            ),
+        };
+        ui.colored_label(color, text);
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            if ui.button("Continue").clicked() || ui.button("Skip level check").clicked() {
+                self.begin_quiet();
+            }
+        });
+    }
+
+    fn begin_quiet(&mut self) {
         self.phase = Phase::Quiet;
         self.started = Instant::now();
+        self.reading_started = self.started;
         self.noise_samples.clear();
         self.speech_samples.clear();
         self.output_samples.clear();
@@ -275,10 +364,30 @@ impl Calibrator {
         self.warning = None;
     }
 
+    fn start(&mut self, settings: &mut Settings) {
+        // Measurement needs the chain to run: a globally bypassed APO does not
+        // update its meters.
+        settings.enabled = true;
+        self.begin_quiet();
+        self.phase = Phase::Gain;
+        self.gain_peak_db = -120.0;
+        self.gain_peak_at = Instant::now();
+    }
+
     /// Accumulate meters and move between phases.
     fn advance(&mut self, meters: &Meters, settings: &mut Settings) {
         let elapsed = self.started.elapsed();
         match self.phase {
+            Phase::Gain => {
+                let now = Instant::now();
+                let peak = finite_or(meters.in_peak_l_db, -120.0);
+                if now.duration_since(self.gain_peak_at) >= GAIN_PEAK_HOLD
+                    || peak > self.gain_peak_db
+                {
+                    self.gain_peak_db = peak;
+                    self.gain_peak_at = now;
+                }
+            }
             Phase::Quiet => {
                 self.noise_samples.push(meters.in_rms_l_db);
                 if elapsed >= QUIET {
@@ -368,6 +477,9 @@ impl Calibrator {
         );
         ui.add_space(4.0);
         ui.label(format!("Room noise: {:.0} dBFS", self.noise_db));
+        if self.gain_peak_db > GAIN_SILENT_DB {
+            ui.label(format!("Raw input peak: {:.1} dBFS", self.gain_peak_db));
+        }
         ui.label(format!("Your voice: {:.0} dBFS", self.active_in_db));
         if self.active_out_db > -60.0 {
             ui.label(format!("Output now: {:.0} dBFS", self.active_out_db));
@@ -431,13 +543,19 @@ fn progress(ui: &mut egui::Ui, started: Instant, total: Duration) {
     );
 }
 
-fn level_bar(ui: &mut egui::Ui, peak_db: f32) {
-    let fraction = ((peak_db + 60.0) / 60.0).clamp(0.0, 1.0);
-    ui.add(
-        egui::ProgressBar::new(fraction)
-            .desired_width(ui.available_width())
-            .text(format!("{peak_db:.0} dBFS")),
-    );
+fn horizontal_meters(ui: &mut egui::Ui, display: &MeterDisplay, target: bool) {
+    let input = Channel::new(display.in_peak_db, theme::LEFT_IN)
+        .rms(display.in_rms_db)
+        .hold(display.in_hold_db);
+    let output = Channel::new(display.out_peak_db, theme::LEFT)
+        .rms(display.out_rms_db)
+        .hold(display.out_hold_db);
+    let mut in_meter = MeterCluster::horizontal("In", std::slice::from_ref(&input), -60.0, 0.0);
+    if target {
+        in_meter = in_meter.target_band(GAIN_TARGET_MIN_DB, GAIN_TARGET_MAX_DB);
+    }
+    in_meter.show(ui, 44.0);
+    MeterCluster::horizontal("Out", std::slice::from_ref(&output), -60.0, 0.0).show(ui, 44.0);
 }
 
 #[cfg(test)]
@@ -644,16 +762,57 @@ mod tests {
             )),
             ..Default::default()
         };
+        let display = MeterDisplay {
+            in_rms_db: meters.in_rms_l_db,
+            in_peak_db: meters.in_peak_l_db,
+            in_hold_db: -10.0,
+            out_rms_db: meters.out_rms_l_db,
+            out_peak_db: meters.out_peak_l_db,
+            out_hold_db: -2.0,
+        };
         let output = ctx.run_ui(input, |ui| {
-            calibrator.window(ui, settings, &meters, running)
+            calibrator.window(ui, settings, &meters, &display, running)
         });
         output.drop_without_applying_deltas();
+    }
+
+    #[test]
+    fn gain_hint_uses_peak_headroom() {
+        assert_eq!(gain_hint(-120.0), GainHint::Silent);
+        assert_eq!(gain_hint(-60.0), GainHint::Silent);
+        assert_eq!(gain_hint(-48.0), GainHint::Low);
+        assert_eq!(gain_hint(-24.1), GainHint::Low);
+        assert_eq!(gain_hint(-24.0), GainHint::Good);
+        assert_eq!(gain_hint(-12.0), GainHint::Good);
+        assert_eq!(gain_hint(-6.0), GainHint::Good);
+        assert_eq!(gain_hint(-3.0), GainHint::Good);
+        assert_eq!(gain_hint(-0.5), GainHint::Good);
+        assert_eq!(gain_hint(-0.4), GainHint::NearCeiling);
+        assert_eq!(gain_hint(0.0), GainHint::NearCeiling);
+    }
+
+    #[test]
+    fn gain_stage_tracks_recent_peak() {
+        let mut calibrator = Calibrator::new();
+        calibrator.phase = Phase::Gain;
+        let mut settings = Settings::default();
+        let mut meters = Meters::silent();
+        meters.in_peak_l_db = -8.0;
+        calibrator.advance(&meters, &mut settings);
+        assert_eq!(calibrator.gain_peak_db, -8.0);
+        meters.in_peak_l_db = -3.0;
+        calibrator.advance(&meters, &mut settings);
+        assert_eq!(calibrator.gain_peak_db, -3.0);
+        meters.in_peak_l_db = -12.0;
+        calibrator.advance(&meters, &mut settings);
+        assert_eq!(calibrator.gain_peak_db, -3.0);
     }
 
     #[test]
     fn every_phase_paints() {
         for phase in [
             Phase::Idle,
+            Phase::Gain,
             Phase::Quiet,
             Phase::Speak,
             Phase::Confirm,

@@ -412,8 +412,10 @@ controls live in the native LSP LV2 windows hosted by `lsp-host`:
 * **About** dialog with the ApoStrip and embedded LSP versions, the repository
   link, and the embedded AGPL/LGPL/third-party/OFL texts (selectable, with a
   right-click Copy menu);
-* **Mic check...** guided calibration that measures room noise and speech,
-  sets the gate, compressor threshold and makeup, and verifies the output;
+* **Calibrate...** guided wizard: first checks raw-input peak gain staging
+  (horizontal copies of the Signal-pane In/Out meters with a −24…−0.5 dBFS
+  target band), then measures room noise and speech, sets the gate, compressor
+  threshold and makeup, and verifies the output;
 * **APO not running** banner when the mapping is absent or the heartbeat is
   stale;
 * an installation row (**Not installed** / **Installed · idle** / **Active**)

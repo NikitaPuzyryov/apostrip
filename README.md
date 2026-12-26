@@ -184,13 +184,18 @@ versions, a link to the repository, and the embedded license and third-party
 notice texts.
 
 **Calibrate:** measures the microphone instead of asking you to set controls by
-hand. Start an app that uses the microphone, stay quiet for two seconds while it
-measures the room, then read the sentence on screen until the bar finishes
-(about seven seconds). It sets the gate above the room and the compressor below
-the loudest speech block, then corrects the makeup so active speech lands at
-about −18 dBFS RMS. The **Loudness** slider is the compressor's makeup gain.
-The **Quiet mic** preset does the same job without measuring (−55 dBFS gate,
-−32 dBFS compressor at 2.5:1, +12 dB makeup).
+hand. It first shows an input-level check with horizontal copies of the
+**Signal** pane's **In** and **Out** meters: read in your normal call voice,
+including a louder word or two, and adjust the microphone level in Windows
+Sound settings or the gain dial on a USB mic / audio interface until loud peaks
+reach the green band (−24 to −0.5 dBFS, 0.5–24 dB headroom), then press
+**Continue** (or **Skip level check**). Normal speech RMS
+can stay much lower; gain staging is peak-based. Start an app that uses the
+microphone, stay quiet for two seconds while it measures the room, then read the
+sentence on screen until the bar finishes (about seven seconds). It sets the
+gate above the room and the compressor below the loudest speech block, then
+corrects the makeup so active speech lands at about −18 dBFS RMS. The
+**Loudness** slider is the compressor's makeup gain.
 
 ## Offline verification
 

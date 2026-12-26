@@ -139,6 +139,17 @@ impl MeterBallistics {
     }
 }
 
+/// Shared meter ballistics snapshot used by the Signal pane and calibration.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MeterDisplay {
+    pub in_rms_db: f32,
+    pub in_peak_db: f32,
+    pub in_hold_db: f32,
+    pub out_rms_db: f32,
+    pub out_peak_db: f32,
+    pub out_hold_db: f32,
+}
+
 /// Outcome of one frame of the chain editor.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ChainResponse {
@@ -227,6 +238,18 @@ impl ChainEditor {
         ChainResponse {
             changed,
             clicked_plugin,
+        }
+    }
+
+    /// Ballistics-filtered In/Out values matching the Signal pane meters.
+    pub fn meter_display(&self) -> MeterDisplay {
+        MeterDisplay {
+            in_rms_db: self.display.in_rms_l_db,
+            in_peak_db: self.display.in_peak_l_db,
+            in_hold_db: self.ballistics.input[0].peak_hold,
+            out_rms_db: self.display.out_rms_l_db,
+            out_peak_db: self.display.out_peak_l_db,
+            out_hold_db: self.ballistics.output[0].peak_hold,
         }
     }
 
