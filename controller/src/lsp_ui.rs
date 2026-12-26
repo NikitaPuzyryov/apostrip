@@ -32,15 +32,17 @@ use lsp_host::ui::{seed_lsp_last_version, UiInstance, UiLibrary};
 use lsp_meta::{PluginKind, PortDirection};
 use shared::{Mapping, AUDIO_RING_SAMPLES, LSP_PORT_SLOTS, LSP_SNAPSHOT_VALUES};
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::RECT;
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+};
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     mouse_event, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallWindowProcW, DefWindowProcW, DispatchMessageW, GetMessageW, GetWindowRect, IsWindow,
-    IsWindowVisible, KillTimer, MoveWindow, SetCursorPos, SetForegroundWindow, SetTimer,
+    CallWindowProcW, DefWindowProcW, DispatchMessageW, GetCursorPos, GetMessageW, GetWindowRect,
+    IsWindow, IsWindowVisible, KillTimer, MoveWindow, SetCursorPos, SetForegroundWindow, SetTimer,
     SetWindowLongPtrW, SetWindowTextW, ShowWindow, TranslateMessage, GWLP_WNDPROC, MSG, SC_CLOSE,
     SW_HIDE, SW_SHOW, WM_CLOSE, WM_SYSCOMMAND, WM_TIMER, WNDPROC,
 };
@@ -83,19 +85,159 @@ fn stage_index(kind: PluginKind) -> usize {
     }
 }
 
-fn stage_position(kind: PluginKind) -> (i32, i32) {
-    let index = match kind {
-        PluginKind::Hpf => 0,
-        PluginKind::Gate => 1,
-        PluginKind::Compressor => 2,
-        PluginKind::Limiter => 3,
-    };
-    let width = 900;
-    let height = 600;
-    (
-        40 + (index % 2) * (width + 24),
-        80 + (index / 2) * (height + 24),
-    )
+const WINDOW_WIDTH: i32 = 900;
+const WINDOW_HEIGHT: i32 = 600;
+const WINDOW_GAP: i32 = 24;
+const WINDOW_MARGIN: i32 = 16;
+const CASCADE_STEP: i32 = 32;
+const CASCADE_SLOTS: usize = 8;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct WindowRect {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+}
+
+impl WindowRect {
+    fn from_rect(rect: RECT) -> Self {
+        Self {
+            left: rect.left,
+            top: rect.top,
+            right: rect.right,
+            bottom: rect.bottom,
+        }
+    }
+
+    fn width(self) -> i32 {
+        (self.right - self.left).max(1)
+    }
+
+    fn height(self) -> i32 {
+        (self.bottom - self.top).max(1)
+    }
+}
+
+fn clamp_to_work(rect: WindowRect, work: WindowRect) -> WindowRect {
+    clamp_to_bounds(rect, work, WINDOW_MARGIN)
+}
+
+fn clamp_to_bounds(rect: WindowRect, work: WindowRect, margin: i32) -> WindowRect {
+    let work_width = work.width();
+    let work_height = work.height();
+    let margin_x = margin.min(work_width / 4);
+    let margin_y = margin.min(work_height / 4);
+    let width = rect.width().min((work_width - 2 * margin_x).max(1));
+    let height = rect.height().min((work_height - 2 * margin_y).max(1));
+    let min_left = work.left + margin_x;
+    let min_top = work.top + margin_y;
+    let max_left = (work.right - margin_x - width).max(min_left);
+    let max_top = (work.bottom - margin_y - height).max(min_top);
+    let left = rect.left.clamp(min_left, max_left);
+    let top = rect.top.clamp(min_top, max_top);
+    WindowRect {
+        left,
+        top,
+        right: left + width,
+        bottom: top + height,
+    }
+}
+
+fn grid_rect(kind: PluginKind, work: WindowRect) -> Option<WindowRect> {
+    let total_width = WINDOW_WIDTH * 2 + WINDOW_GAP;
+    let total_height = WINDOW_HEIGHT * 2 + WINDOW_GAP;
+    if work.width() < total_width + 2 * WINDOW_MARGIN
+        || work.height() < total_height + 2 * WINDOW_MARGIN
+    {
+        return None;
+    }
+    let origin_x = work.left + (work.width() - total_width) / 2;
+    let origin_y = work.top + (work.height() - total_height) / 2;
+    let index = stage_index(kind) as i32;
+    let left = origin_x + (index % 2) * (WINDOW_WIDTH + WINDOW_GAP);
+    let top = origin_y + (index / 2) * (WINDOW_HEIGHT + WINDOW_GAP);
+    Some(WindowRect {
+        left,
+        top,
+        right: left + WINDOW_WIDTH,
+        bottom: top + WINDOW_HEIGHT,
+    })
+}
+
+fn initial_rect(kind: PluginKind, work: WindowRect, cascade_step: usize) -> (WindowRect, bool) {
+    if let Some(rect) = grid_rect(kind, work) {
+        return (rect, false);
+    }
+    let fitted = clamp_to_work(
+        WindowRect {
+            left: 0,
+            top: 0,
+            right: WINDOW_WIDTH,
+            bottom: WINDOW_HEIGHT,
+        },
+        work,
+    );
+    let width = fitted.width();
+    let height = fitted.height();
+    let margin_x = WINDOW_MARGIN.min(work.width() / 4);
+    let margin_y = WINDOW_MARGIN.min(work.height() / 4);
+    let offset = (cascade_step % CASCADE_SLOTS) as i32 * CASCADE_STEP;
+    let left = work.left + margin_x + offset;
+    let top = work.top + margin_y + offset;
+    let rect = clamp_to_work(
+        WindowRect {
+            left,
+            top,
+            right: left + width,
+            bottom: top + height,
+        },
+        work,
+    );
+    (rect, true)
+}
+
+fn place_window(
+    kind: PluginKind,
+    saved: Option<WindowRect>,
+    work: WindowRect,
+    cascade_step: usize,
+) -> (WindowRect, bool) {
+    match saved {
+        Some(saved) => (clamp_to_bounds(saved, work, 0), false),
+        None => initial_rect(kind, work, cascade_step),
+    }
+}
+
+fn work_area() -> WindowRect {
+    unsafe {
+        let mut point = POINT::default();
+        let _ = GetCursorPos(&mut point);
+        let monitor = MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST);
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if !monitor.is_invalid() && GetMonitorInfoW(monitor, &mut info).as_bool() {
+            let work = WindowRect::from_rect(info.rcWork);
+            if work.width() > 0 && work.height() > 0 {
+                return work;
+            }
+        }
+    }
+    WindowRect {
+        left: 0,
+        top: 0,
+        right: 1280,
+        bottom: 720,
+    }
+}
+
+fn window_rect(widget: HWND) -> Option<WindowRect> {
+    let mut rect = RECT::default();
+    unsafe { GetWindowRect(widget, &mut rect) }.ok()?;
+    let rect = WindowRect::from_rect(rect);
+    (rect.width() > 0 && rect.height() > 0).then_some(rect)
 }
 
 /// LSP's own window procedure ignores WM_CLOSE/SC_CLOSE, so the title-bar X
@@ -465,6 +607,8 @@ struct Host {
     test_tone: bool,
     tone_phase: f32,
     last_lsp_generation: u64,
+    placements: [Option<WindowRect>; 4],
+    next_cascade: usize,
 }
 
 pub fn run_host(
@@ -595,6 +739,8 @@ pub fn run_host(
         test_tone: options.test_tone,
         tone_phase: 0.0,
         last_lsp_generation: 0,
+        placements: [None; 4],
+        next_cascade: 0,
     };
     if host.block.block().lsp_generation() == 0 {
         host.publish_lsp_state();
@@ -917,11 +1063,26 @@ impl Host {
         let title: Vec<u16> = format!("ApoStrip \u{2014} {} (LSP)\0", kind.name())
             .encode_utf16()
             .collect();
-        let (x, y) = stage_position(kind);
+        let (rect, cascaded) = place_window(
+            kind,
+            self.placements[stage_index(kind)],
+            work_area(),
+            self.next_cascade,
+        );
+        if cascaded {
+            self.next_cascade = (self.next_cascade + 1) % CASCADE_SLOTS;
+        }
         unsafe {
             let _ = SetWindowTextW(widget, PCWSTR(title.as_ptr()));
+            let _ = MoveWindow(
+                widget,
+                rect.left,
+                rect.top,
+                rect.width(),
+                rect.height(),
+                true,
+            );
             let _ = ShowWindow(widget, SW_SHOW);
-            let _ = MoveWindow(widget, x, y, 900, 600, true);
         }
         let old_proc = install_close_subclass(widget);
         if old_proc == 0 {
@@ -953,6 +1114,9 @@ impl Host {
     fn close_ui(&mut self, kind: PluginKind, reporter: &mut Reporter) {
         if let Some(index) = self.uis.iter().position(|(open, _)| *open == kind) {
             let (kind, ui) = self.uis.remove(index);
+            if let Some(rect) = window_rect(ui.widget()) {
+                self.placements[stage_index(kind)] = Some(rect);
+            }
             restore_close_subclass(ui.widget());
             drop(ui);
             reporter.line(format!("  UI {} closed", kind.name()));
@@ -974,6 +1138,9 @@ impl Host {
                 continue;
             }
             let (kind, ui) = self.uis.remove(index);
+            if let Some(rect) = window_rect(ui.widget()) {
+                self.placements[stage_index(kind)] = Some(rect);
+            }
             restore_close_subclass(ui.widget());
             drop(ui);
             reporter.line(format!("  UI {} closed", kind.name()));
@@ -1289,5 +1456,116 @@ impl Host {
             "  mouse probe: drag {} at ({x}, {y})",
             self.mouse_attempts
         ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rect(left: i32, top: i32, right: i32, bottom: i32) -> WindowRect {
+        WindowRect {
+            left,
+            top,
+            right,
+            bottom,
+        }
+    }
+
+    fn assert_inside(rect: WindowRect, work: WindowRect) {
+        assert!(rect.left >= work.left, "{rect:?} left of {work:?}");
+        assert!(rect.top >= work.top, "{rect:?} above {work:?}");
+        assert!(rect.right <= work.right, "{rect:?} right of {work:?}");
+        assert!(rect.bottom <= work.bottom, "{rect:?} below {work:?}");
+    }
+
+    #[test]
+    fn two_by_two_grid_is_centered_when_it_fits() {
+        let work = rect(0, 0, 2560, 1400);
+        for kind in PluginKind::ALL {
+            let (placed, cascaded) = initial_rect(kind, work, 0);
+            assert!(!cascaded);
+            assert_eq!(placed.width(), WINDOW_WIDTH);
+            assert_eq!(placed.height(), WINDOW_HEIGHT);
+            assert_inside(placed, work);
+        }
+        let (hpf, _) = initial_rect(PluginKind::Hpf, work, 0);
+        let (gate, _) = initial_rect(PluginKind::Gate, work, 0);
+        let (comp, _) = initial_rect(PluginKind::Compressor, work, 0);
+        let (limit, _) = initial_rect(PluginKind::Limiter, work, 0);
+        assert_eq!(hpf.left, 368);
+        assert_eq!(hpf.top, 88);
+        assert_eq!(gate.left, 368 + WINDOW_WIDTH + WINDOW_GAP);
+        assert_eq!(gate.top, hpf.top);
+        assert_eq!(comp.left, hpf.left);
+        assert_eq!(comp.top, 88 + WINDOW_HEIGHT + WINDOW_GAP);
+        assert_eq!(limit.left, gate.left);
+        assert_eq!(limit.top, comp.top);
+    }
+
+    #[test]
+    fn small_screen_cascades_and_clamps_on_screen() {
+        let work = rect(0, 0, 1366, 728);
+        let (first, cascaded) = initial_rect(PluginKind::Compressor, work, 0);
+        let (second, cascaded_again) = initial_rect(PluginKind::Limiter, work, 1);
+        assert!(cascaded);
+        assert!(cascaded_again);
+        assert_eq!((first.left, first.top), (16, 16));
+        assert_eq!((second.left, second.top), (48, 48));
+        assert_eq!(first.width(), WINDOW_WIDTH);
+        assert_eq!(first.height(), WINDOW_HEIGHT);
+        for step in 0..CASCADE_SLOTS {
+            let (placed, _) = initial_rect(PluginKind::Gate, work, step);
+            assert_inside(placed, work);
+        }
+    }
+
+    #[test]
+    fn shallow_work_area_falls_back_to_cascade() {
+        let work = rect(0, 0, 1920, 1040);
+        assert!(grid_rect(PluginKind::Hpf, work).is_none());
+        let (placed, cascaded) = initial_rect(PluginKind::Hpf, work, 0);
+        assert!(cascaded);
+        assert_eq!(placed.width(), WINDOW_WIDTH);
+        assert_eq!(placed.height(), WINDOW_HEIGHT);
+        assert_inside(placed, work);
+    }
+
+    #[test]
+    fn saved_rect_is_restored_and_clamped_to_current_monitor() {
+        let small = rect(0, 0, 1366, 728);
+        let saved = rect(300, 120, 1200, 720);
+        let (placed, cascaded) = place_window(PluginKind::Gate, Some(saved), small, 0);
+        assert!(!cascaded);
+        assert_eq!(placed, saved);
+
+        let offscreen = rect(3000, -400, 3900, 200);
+        let (placed, _) = place_window(PluginKind::Gate, Some(offscreen), small, 0);
+        assert_inside(placed, small);
+        assert_eq!(placed.width(), WINDOW_WIDTH);
+        assert_eq!(placed.height(), WINDOW_HEIGHT);
+
+        let oversized = rect(-500, -500, 1500, 1000);
+        let (placed, _) = place_window(PluginKind::Gate, Some(oversized), small, 0);
+        assert_inside(placed, small);
+        assert_eq!(placed.width(), small.width());
+        assert_eq!(placed.height(), small.height());
+    }
+
+    #[test]
+    fn negative_coordinates_on_a_left_monitor_work() {
+        let work = rect(-1920, 0, 0, 1040);
+        let (placed, _) = initial_rect(PluginKind::Limiter, work, 2);
+        assert_inside(placed, work);
+        assert!(placed.left < 0);
+    }
+
+    #[test]
+    fn tiny_work_area_still_fits_inside() {
+        let work = rect(0, 0, 420, 260);
+        let (placed, _) = initial_rect(PluginKind::Hpf, work, 0);
+        assert_inside(placed, work);
+        assert!(placed.width() <= work.width());
+        assert!(placed.height() <= work.height());
     }
 }
