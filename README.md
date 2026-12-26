@@ -197,6 +197,21 @@ gate above the room and the compressor below the loudest speech block, then
 corrects the makeup so active speech lands at about −18 dBFS RMS. The
 **Loudness** slider is the compressor's makeup gain.
 
+### Gain staging
+
+Aim for call/loud-speech peaks in the green band (−24 to −0.5 dBFS); normal
+speech RMS can be much lower.
+
+- On a USB microphone or audio interface, use the hardware gain dial for the
+  coarse level first.
+- The Windows capture slider is often shown as a percentage. Open `mmsys.cpl`
+  → **Recording** → your microphone → **Properties** → **Levels**, then
+  right-click the slider and switch it to **dB**. 100% is often **+30 dB**; set
+  it near **0.0 dB** (negative values attenuate) and use it only as a trim after
+  the hardware dial.
+- If the driver only exposes a percentage, use the calibration gain-stage meter
+  to find a setting that keeps peaks in the band.
+
 ## Offline verification
 
 ```powershell

@@ -139,6 +139,8 @@ Pass: persistence, migration, presets, stale-heartbeat detection and recovery.
 1. Open **Calibrate...**. Confirm the first stage shows **In** and **Out**
    horizontal meters with the same colours, RMS marker and peak-hold cap as the
    **Signal** pane, and a green target band on **In** from -24 to -0.5 dBFS.
+   With the Windows Levels slider at 0 dB (or the hardware dial set for normal
+   speech), the status should react sensibly to quiet and loud speech.
 2. Speak quietly: the status should ask you to raise the microphone level
    (Windows Sound settings or the mic/interface gain dial); speak loudly into
    the ceiling: it should warn that peaks are close to 0 dBFS.
