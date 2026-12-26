@@ -24,6 +24,7 @@ lsp-host = { path = "../lsp-host" }
 lsp-meta = { workspace = true }
 lsp-payload = { path = "../lsp-payload" }
 eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts", "clipboard", "links"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rfd = { version = "0.18.0", default-features = false }

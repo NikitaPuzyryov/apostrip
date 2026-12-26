@@ -59,6 +59,7 @@ fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("ApoStrip")
+            .with_icon(app_icon())
             .with_inner_size([1000.0, 600.0])
             .with_min_inner_size([900.0, 540.0]),
         ..Default::default()
@@ -68,6 +69,18 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(|cc| Ok(Box::new(App::new(cc)))),
     )
+}
+
+fn app_icon() -> egui::IconData {
+    let image = image::load_from_memory(include_bytes!("../assets/apostrip.png"))
+        .expect("embedded ApoStrip icon");
+    let rgba = image.to_rgba8();
+    let (width, height) = rgba.dimensions();
+    egui::IconData {
+        rgba: rgba.into_raw(),
+        width,
+        height,
+    }
 }
 
 fn run_lsp_uis(args: &[String]) -> i32 {

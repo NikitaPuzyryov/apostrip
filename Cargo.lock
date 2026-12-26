@@ -83,6 +83,7 @@ dependencies = [
  "apostrip-settings",
  "apostrip-ui",
  "eframe",
+ "image",
  "lsp-host",
  "lsp-meta",
  "lsp-payload",
