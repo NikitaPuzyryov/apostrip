@@ -28,9 +28,10 @@ jobs:
             exit 1
           fi
           gh run download "$run_id" --repo "$repo" --name apostrip-single --dir dist/apostrip-single
+          asset="dist/apostrip-single/apostrip.exe"
           if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
-            gh release upload "$tag" dist/apostrip-single/* --repo "$repo" --clobber
+            gh release upload "$tag" "$asset" --repo "$repo" --clobber
           else
-            gh release create "$tag" dist/apostrip-single/* --repo "$repo" \
+            gh release create "$tag" "$asset" --repo "$repo" \
               --title "ApoStrip $tag" --generate-notes --verify-tag
           fi

@@ -395,20 +395,23 @@ egui/eframe 0.37, single window, LSP `modern.xml` dark theme from `apostrip-ui`.
 The controller's custom view is the graph-only **Chain** overview; per-plugin
 controls live in the native LSP LV2 windows hosted by `lsp-host`:
 
-* chain row with processing enable, per-stage HPF/Gate/Compressor/Limiter
-  toggles and preset buttons **Quiet mic**, **Voice**, **Music**, **LSP
-  Defaults**;
-* time graph for input/output and gain reduction, separate gate and compressor
-  gain-reduction graphs, 5 s history windows;
+* chain row with processing enable and HPF/Gate/Compressor/Limiter boxes; the
+  checkbox inside a box enables or bypasses the stage, and the **Open**/**Close**
+  button opens or closes that stage's native LSP UI;
+* time graph for input/output and limiter gain reduction, 5 s history windows;
 * segmented In/Out meters with 23.53 dB/s peak decay, 20 s peak hold, a 300 ms
   true-power RMS integration, and 6 dB scale ticks;
-* **Plugin windows** row opening the real LSP UI for `HPF`, `Gate`, `Comp`,
-  `Limiter` (one or several at once); closing a window tears down that stage.
+* native LSP UIs for `HPF`, `Gate`, `Comp`, `Limiter` (one or several at once)
+  opened from the **Open** buttons in the chain boxes; closing a window tears
+  down that stage.
   Knob/port changes are mapped back to `Settings` with
   `apostrip_settings::apply_lsp_port` where ApoStrip owns the port and are
   published through the shared LSP snapshot;
 * **Settings file** menu to save/load the ApoStrip settings plus the full
   per-plugin control-port snapshot as JSON;
+* **About** dialog with the ApoStrip and embedded LSP versions, the repository
+  link, and the embedded AGPL/LGPL/third-party/OFL texts (selectable, with a
+  right-click Copy menu);
 * **Mic check...** guided calibration that measures room noise and speech,
   sets the gate, compressor threshold and makeup, and verifies the output;
 * **APO not running** banner when the mapping is absent or the heartbeat is

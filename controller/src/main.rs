@@ -4,6 +4,7 @@
 // does not open a console window. Debug builds keep the console for logs.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod about;
 mod calibrate;
 mod install;
 mod lsp_ui;
@@ -268,6 +269,7 @@ struct App {
     settings_generation: u64,
     pending_plugins: Option<Vec<settings::PluginPorts>>,
     file_note: Option<FileNote>,
+    about: about::AboutDialog,
 }
 
 impl App {
@@ -290,6 +292,7 @@ impl App {
             settings_generation: 0,
             pending_plugins: loaded.plugins,
             file_note: None,
+            about: about::AboutDialog::default(),
         };
         // Verification hook: open the same windows the button opens, without
         // relying on synthetic mouse clicks landing on the egui button.
@@ -450,6 +453,9 @@ impl App {
             if ui.button("Setup...").clicked() {
                 self.install.show_setup = true;
             }
+            if ui.button("About…").clicked() {
+                self.about.open();
+            }
             ui.menu_button("Settings file", |ui| {
                 if ui.button("Save to file…").clicked() {
                     ui.close();
@@ -492,23 +498,6 @@ impl App {
             }
         });
         if lsp_ui::runtime_available() {
-            ui.horizontal(|ui| {
-                ui.small("Plugin windows:");
-                for kind in PluginKind::ALL {
-                    let open = self.lsp_ui.is_open(kind);
-                    if ui
-                        .selectable_label(open, stage_button_label(kind))
-                        .on_hover_text(format!(
-                            "Open the native LSP {} window. Click again or close it with \
-                             the title-bar X.",
-                            kind.name()
-                        ))
-                        .clicked()
-                    {
-                        self.lsp_ui.toggle(kind);
-                    }
-                }
-            });
             if self.lsp_ui.is_running() {
                 let status = self.lsp_ui.status();
                 let open: Vec<_> = PluginKind::ALL
@@ -669,7 +658,23 @@ impl eframe::App for App {
                 }
             }
             ui.separator();
-            self.editor.ui(ui, &mut self.settings, &self.meters);
+            let plugins_available = lsp_ui::runtime_available();
+            let open_plugins: Vec<PluginKind> = PluginKind::ALL
+                .into_iter()
+                .filter(|kind| self.lsp_ui.is_open(*kind))
+                .collect();
+            let response = self.editor.ui(
+                ui,
+                &mut self.settings,
+                &self.meters,
+                plugins_available,
+                &open_plugins,
+            );
+            if let Some(kind) = response.clicked_plugin {
+                if plugins_available {
+                    self.lsp_ui.toggle(kind);
+                }
+            }
         });
 
         if self.install.show_setup {
@@ -682,6 +687,8 @@ impl eframe::App for App {
                 .show(&ctx, |ui| self.install.setup_ui(ui));
             self.install.show_setup = open;
         }
+
+        self.about.show(&ctx);
 
         self.calibrate
             .ui(&ctx, &mut self.settings, &self.meters, active);

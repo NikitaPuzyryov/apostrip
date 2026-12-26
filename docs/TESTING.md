@@ -72,8 +72,8 @@ There must be no audible pumping on steady speech.
 
 ## 4.1 HPF and gate
 
-1. Open the **HPF** plugin window from the controller's **Plugin windows** row.
-   Set the HPF to 80 Hz, 24 dB/oct, Butterworth. Confirm the response graph
+1. Open the **HPF** plugin window with the **Open** button in its box in the
+   controller's **Chain** view. Set the HPF to 80 Hz, 24 dB/oct, Butterworth. Confirm the response graph
    rolls off below 80 Hz and is flat above.
 2. In the **Gate** plugin window set threshold −45 dBFS, zone −6 dB, reduction
    −60 dB, attack 2 ms, hold 0 ms, release 100 ms.
@@ -106,25 +106,30 @@ regulates downward only.
 ## 6. Controller chain view, plugin windows, meters, persistence, absence
 
 1. Confirm the controller shows the graph-only **Chain** view with stage
-   toggles, time and gain-reduction graphs and In/Out meters; there are no
-   custom HPF/Gate/Compressor/Limiter parameter tabs.
-2. Open each plugin window from the **Plugin windows** row and confirm knobs
-   drag vertically, Shift is fine, double-click resets to the documented
-   default, and closing the title-bar X tears down that stage. The chain graph,
-   controls and APO must follow edits made in the native windows.
-3. Change every setting, close the controller, reopen it. Values must be
+   toggles, the time graph and In/Out meters; there are no custom
+   HPF/Gate/Compressor/Limiter parameter tabs.
+2. Open each plugin window with the **Open** button in its **Chain** box and
+   confirm the button changes to **Close**, knobs drag vertically, Shift is
+   fine, double-click resets to the documented default, and closing the
+   title-bar X tears down that stage. Clicking a box's checkbox must toggle the
+   stage without opening its window. The chain graph, controls and APO must
+   follow edits made in the native windows.
+3. Open **About…** and confirm the version, embedded LSP version and repository
+   link are shown; clicking the link opens the repository. Select text in each
+   licence tab, copy with Ctrl+C, and right-click for the Copy / Copy all menu.
+4. Change every setting, close the controller, reopen it. Values must be
    restored from `%APPDATA%\ApoStrip\settings.json` and pushed to the APO,
    including the full `lsp_plugins` control-port snapshot.
-4. Load a legacy `settings.json` (one with `gate_open_dbfs`,
+5. Load a legacy `settings.json` (one with `gate_open_dbfs`,
    `gate_close_dbfs`, `gate_attenuation_db` and the old limiter keys). It must
    migrate without a crash: the gate fields become threshold, zone and
    reduction, and the limiter fields map across.
-5. Press **Quiet mic**, **Music** and **LSP Defaults**; the stage toggles and
-   graphs must update and the APO/open plugin windows must follow.
-6. Stop the audio stream (or stop `Audiosrv`). Within ~2 seconds the controller
+6. Toggle stages with the checkboxes in the **Chain** boxes; the APO and any
+   open plugin windows must follow.
+7. Stop the audio stream (or stop `Audiosrv`). Within ~2 seconds the controller
    must show **APO not running** and keep retrying.
-7. Restart the stream. The banner must clear without restarting the controller.
-8. Confirm only one controller instance is used (the settings protocol is
+8. Restart the stream. The banner must clear without restarting the controller.
+9. Confirm only one controller instance is used (the settings protocol is
    single-writer).
 
 Pass: persistence, migration, presets, stale-heartbeat detection and recovery.
@@ -150,9 +155,9 @@ Pass: the endpoint is back to its original state and audio is unaffected.
 
 ## 9. Single-file controller install (fresh PC)
 
-1. Run `.\scripts\package.ps1`. Confirm `dist\apostrip-single\apostrip.exe`
-   is produced and its size is about 50 MiB (controller + APO DLL + pinned LSP
-   runtime).
+1. Run `.\scripts\package.ps1`. Confirm only
+   `dist\apostrip-single\apostrip.exe` is produced and its size is about 50 MiB
+   (controller + APO DLL + pinned LSP runtime).
 2. Copy only that one exe to the VM. Do not copy the DLL or the LSP runtime.
 3. Start it as a normal user. The setup window opens with **Not installed** and
    a device list.

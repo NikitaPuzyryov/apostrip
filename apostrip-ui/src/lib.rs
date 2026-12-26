@@ -1,8 +1,8 @@
 //! LSP-lookalike egui chain overview for the Windows controller.
 //!
-//! [`ChainEditor`] draws the graph-only chain view: stage toggles, presets,
+//! [`ChainEditor`] draws the graph-only chain view: stage toggles,
 //! time and gain-reduction graphs, and input/output meters. Per-plugin controls
-//! live in the native LSP windows hosted by the controller.
+//! live in the native LSP windows opened from the stage boxes.
 //!
 //! ```text
 //! input ─ HPF ─ Gate ─ Compressor ─ Limiter ─ output
@@ -18,6 +18,7 @@ use std::collections::VecDeque;
 use std::time::Instant;
 
 use apostrip_settings::{Meters, Settings};
+use lsp_meta::PluginKind;
 
 pub use graph::{area, curve, dot, h_marker, label, v_marker, Axis, Graph, Map, Ticks};
 pub use group::{group, led, value_row};
@@ -138,10 +139,17 @@ impl MeterBallistics {
     }
 }
 
+/// Outcome of one frame of the chain editor.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ChainResponse {
+    /// A setting changed and should be saved and pushed.
+    pub changed: bool,
+    /// A stage box was clicked to open or close its native plugin window.
+    pub clicked_plugin: Option<PluginKind>,
+}
+
 #[derive(Clone)]
 pub struct ChainEditor {
-    gate_hist: VecDeque<f32>,
-    comp_hist: VecDeque<f32>,
     lim_hist: VecDeque<f32>,
     in_hist: VecDeque<f32>,
     out_hist: VecDeque<f32>,
@@ -161,8 +169,6 @@ impl Default for ChainEditor {
 impl ChainEditor {
     pub fn new() -> Self {
         Self {
-            gate_hist: VecDeque::from(vec![0.0; HISTORY]),
-            comp_hist: VecDeque::from(vec![0.0; HISTORY]),
             lim_hist: VecDeque::from(vec![0.0; HISTORY]),
             in_hist: VecDeque::from(vec![-120.0; HISTORY]),
             out_hist: VecDeque::from(vec![-120.0; HISTORY]),
@@ -173,8 +179,17 @@ impl ChainEditor {
         }
     }
 
-    /// Draw the chain overview. Returns `true` when the user changed a setting.
-    pub fn ui(&mut self, ui: &mut egui::Ui, settings: &mut Settings, meters: &Meters) -> bool {
+    /// Draw the chain overview. `open_plugins` lists the native plugin windows
+    /// currently open; `plugins_available` enables the stage boxes when the LSP
+    /// runtime can host them.
+    pub fn ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        settings: &mut Settings,
+        meters: &Meters,
+        plugins_available: bool,
+        open_plugins: &[PluginKind],
+    ) -> ChainResponse {
         // Meters and history graphs are animated. Ask for a repaint on a
         // fixed cadence so the UI does not run at a different rate only
         // because a mouse-move event happened to arrive.
@@ -188,10 +203,11 @@ impl ChainEditor {
 
         group::header(ui, "CHAIN", settings.enabled);
         ui.add_space(2.0);
+        let mut clicked_plugin = None;
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                panels::chain(
+                clicked_plugin = panels::chain(
                     ui,
                     settings,
                     &self.display,
@@ -199,16 +215,19 @@ impl ChainEditor {
                     &self.out_hist,
                     in_hold,
                     out_hold,
-                    &self.gate_hist,
-                    &self.comp_hist,
                     &self.lim_hist,
+                    plugins_available,
+                    open_plugins,
                 );
             });
         let changed = *settings != before;
         if changed {
             *settings = settings.sanitized();
         }
-        changed
+        ChainResponse {
+            changed,
+            clicked_plugin,
+        }
     }
 
     fn update_meter_ballistics(&mut self, meters: &Meters) {
@@ -224,16 +243,12 @@ impl ChainEditor {
 
     fn push_history(&mut self, meters: &Meters) {
         if !self.primed {
-            fill(&mut self.gate_hist, meters.gate_gr_db);
-            fill(&mut self.comp_hist, meters.comp_gr_db);
             fill(&mut self.lim_hist, meters.lim_gr_db);
             fill(&mut self.in_hist, meters.in_rms_l_db);
             fill(&mut self.out_hist, meters.out_rms_l_db);
             self.primed = true;
             return;
         }
-        push(&mut self.gate_hist, meters.gate_gr_db);
-        push(&mut self.comp_hist, meters.comp_gr_db);
         push(&mut self.lim_hist, meters.lim_gr_db);
         push(&mut self.in_hist, meters.in_rms_l_db);
         push(&mut self.out_hist, meters.out_rms_l_db);
@@ -285,7 +300,7 @@ mod tests {
             ..Default::default()
         };
         let output = ctx.run_ui(input, |ui| {
-            editor.ui(ui, &mut settings, &Meters::silent());
+            editor.ui(ui, &mut settings, &Meters::silent(), true, &[]);
         });
         output.drop_without_applying_deltas();
     }

@@ -49,8 +49,8 @@ must include the corresponding LSP source or a written offer.
 The packaged controller embeds the pinned 1.2.38 LV2 DSP/UI DLLs and TTL bundle
 and installs them under `%ProgramData%\ApoStrip\lsp\<version>`. The same
 LGPL-3.0-or-later terms and source-offer requirement apply; `LICENSE`,
-`LICENSE.LESSER` and `THIRD_PARTY_NOTICES.md` are copied next to the packaged
-executable.
+`LICENSE.LESSER`, `THIRD_PARTY_NOTICES.md` and the font's OFL text are embedded
+in the packaged executable and shown in the controller's **About** dialog.
 
 ### MinGW-w64 winpthreads
 

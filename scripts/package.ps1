@@ -67,45 +67,11 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "cargo build failed with $LASTEXITCODE" }
 
     $out = Join-Path $root "dist\apostrip-single"
+    if (Test-Path $out) {
+        Remove-Item $out -Recurse -Force
+    }
     New-Item -ItemType Directory -Force $out | Out-Null
     Copy-Item (Join-Path $root "target\release\apostrip.exe") $out -Force
-    Copy-Item (Join-Path $root "THIRD_PARTY_NOTICES.md") $out -Force
-    Copy-Item (Join-Path $root "KNOWN_LIMITATIONS.md") $out -Force
-    Copy-Item (Join-Path $root "LICENSE") $out -Force
-    Copy-Item (Join-Path $root "LICENSE.LESSER") $out -Force
-
-    $readme = @"
-ApoStrip (single file)
-======================
-
-This executable embeds:
-  - apostrip.dll, with the LSP dynamics chain as the default DSP
-  - the pinned LSP 1.2.38 LV2 runtime (DSP + UI DLLs and TTLs)
-
-The APO falls back to the built-in Rust processor if the LSP runtime is
-missing or LSP fails to instantiate; audio keeps working either way.
-
-Run apostrip.exe without arguments and use Setup... to install, move
-or uninstall. The controller elevates itself for those operations.
-
-Headless install/uninstall (run from an elevated prompt):
-  apostrip.exe --install --endpoint "{...}" --slot efx
-  apostrip.exe --uninstall --endpoint "{...}"
-
-The install copies the LSP runtime to
-  C:\ProgramData\ApoStrip\lsp\<version>
-and points ...\lsp\current at it. Uninstall removes it again unless
---keep-files is used.
-
-Open the four native LSP windows with "Open LSP plugin UIs" in the controller.
-The acceptance scripts in the source repository document the checks:
-  check-lsp-install.ps1, check-lsp-active.ps1, check-lsp-uis.ps1
-
-LSP is LGPL-3.0-or-later; see THIRD_PARTY_NOTICES.md, LICENSE and
-LICENSE.LESSER. The pinned source archive and its SHA256 are recorded in the
-repository and in the runtime manifest.
-"@
-    Set-Content -Path (Join-Path $out "README.txt") -Value $readme -Encoding ASCII
 
     Write-Host ""
     Write-Host "Single-file build: $(Join-Path $out 'apostrip.exe')"

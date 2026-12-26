@@ -5,6 +5,7 @@
 use std::collections::VecDeque;
 
 use apostrip_settings::{Meters, Settings};
+use lsp_meta::PluginKind;
 
 use crate::{graph, group, history_points, meter, theme};
 
@@ -23,25 +24,34 @@ pub fn chain(
     out_hist: &VecDeque<f32>,
     in_peak_hold_db: f32,
     out_peak_hold_db: f32,
-    gate_hist: &VecDeque<f32>,
-    comp_hist: &VecDeque<f32>,
     lim_hist: &VecDeque<f32>,
-) {
+    plugins_available: bool,
+    open_plugins: &[PluginKind],
+) -> Option<PluginKind> {
+    let mut clicked_plugin = None;
     group(ui, "Chain", |ui| {
         ui.horizontal(|ui| {
             ui.checkbox(&mut settings.enabled, "Processing enabled");
             ui.separator();
-            let hpf_on = settings.hpf_enabled;
-            stage(ui, "HPF", &mut settings.hpf_enabled, hpf_on);
-            arrow(ui);
-            let gate_on = settings.gate_enabled;
-            stage(ui, "Gate", &mut settings.gate_enabled, gate_on);
-            arrow(ui);
-            let comp_on = settings.comp_enabled;
-            stage(ui, "Compressor", &mut settings.comp_enabled, comp_on);
-            arrow(ui);
-            let lim_on = settings.lim_enabled;
-            stage(ui, "Limiter", &mut settings.lim_enabled, lim_on);
+            let stages = [
+                (PluginKind::Hpf, "HPF", &mut settings.hpf_enabled),
+                (PluginKind::Gate, "Gate", &mut settings.gate_enabled),
+                (
+                    PluginKind::Compressor,
+                    "Compressor",
+                    &mut settings.comp_enabled,
+                ),
+                (PluginKind::Limiter, "Limiter", &mut settings.lim_enabled),
+            ];
+            for (index, (kind, name, enabled)) in stages.into_iter().enumerate() {
+                if index > 0 {
+                    arrow(ui);
+                }
+                let open = open_plugins.contains(&kind);
+                if stage(ui, kind, name, enabled, plugins_available, open) {
+                    clicked_plugin = Some(kind);
+                }
+            }
         });
     });
 
@@ -113,62 +123,29 @@ pub fn chain(
         );
     });
 
-    ui.add_space(4.0);
-    group(ui, "Presets", |ui| {
-        ui.horizontal(|ui| {
-            if ui
-                .button("Quiet mic")
-                .on_hover_text(
-                    "Voice chain with extra gain for a low-output microphone. \
-                     The controller can measure your microphone instead.",
-                )
-                .clicked()
-            {
-                *settings = Settings::quiet_mic_defaults();
-            }
-            if ui.button("Voice").clicked() {
-                *settings = Settings::voice_defaults();
-            }
-            if ui.button("Music").clicked() {
-                *settings = Settings::music_defaults();
-            }
-            if ui.button("LSP Defaults").clicked() {
-                *settings = Settings::lsp_defaults();
-            }
-        });
-    });
-
-    ui.add_space(4.0);
-    ui.horizontal(|ui| {
-        group(ui, "Gate gain reduction", |ui| {
-            time_graph(
-                ui,
-                140.0,
-                &VecDeque::new(),
-                &VecDeque::new(),
-                gate_hist,
-                settings.gate_threshold_db,
-                false,
-            );
-        });
-        group(ui, "Compressor gain reduction", |ui| {
-            time_graph(
-                ui,
-                140.0,
-                &VecDeque::new(),
-                &VecDeque::new(),
-                comp_hist,
-                settings.comp_threshold_db,
-                false,
-            );
-        });
-    });
+    clicked_plugin
 }
 
-fn stage(ui: &mut egui::Ui, name: &str, enabled: &mut bool, on: bool) {
+fn stage(
+    ui: &mut egui::Ui,
+    kind: PluginKind,
+    name: &str,
+    enabled: &mut bool,
+    plugins_available: bool,
+    open: bool,
+) -> bool {
+    let mut clicked = false;
     egui::Frame::NONE
-        .fill(theme::BG_GRAPH)
-        .stroke(egui::Stroke::new(1.0, theme::BORDER))
+        .fill(if open {
+            theme::BG_LIGHT
+        } else {
+            theme::BG_GRAPH
+        })
+        .stroke(if open {
+            egui::Stroke::new(1.0, theme::KSCALE)
+        } else {
+            egui::Stroke::new(1.0, theme::BORDER)
+        })
         .inner_margin(egui::Margin::same(5))
         .show(ui, |ui| {
             // Without a width a centered column claims everything that is
@@ -180,10 +157,26 @@ fn stage(ui: &mut egui::Ui, name: &str, enabled: &mut bool, on: bool) {
                         .size(theme::TITLE_SIZE)
                         .color(theme::TEXT_GROUP),
                 );
-                group::led(ui, *enabled && on, theme::GRAPH_MESH);
+                group::led(ui, *enabled, theme::GRAPH_MESH);
                 ui.checkbox(enabled, "on");
+                let label = if open { "Close" } else { "Open" };
+                let tooltip = if !plugins_available {
+                    "The LSP runtime is not installed.".to_string()
+                } else if open {
+                    format!("Close the native LSP {} window.", kind.name())
+                } else {
+                    format!("Open the native LSP {} window.", kind.name())
+                };
+                if ui
+                    .add_enabled(plugins_available, egui::Button::new(label))
+                    .on_hover_text(tooltip)
+                    .clicked()
+                {
+                    clicked = true;
+                }
             });
         });
+    clicked
 }
 
 fn arrow(ui: &mut egui::Ui) {

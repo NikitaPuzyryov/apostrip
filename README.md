@@ -170,13 +170,18 @@ controls exactly. Only one controller instance is supported; last writer wins.
 JSON file, and **Load from file…** makes a saved file live immediately. See
 `docs/LSP-STATE.md` for the schema.
 
-The **Plugin windows** row opens the real LSP UIs (`HPF`, `Gate`, `Comp`,
-`Limiter`), at the same time or one stage at a time. Closing a window tears down
-that stage. The **Chain** view keeps the time graph, meters, gain-reduction
-graphs, stage toggles and presets. Changes made in a native plugin window are
-mapped back to `Settings` with `apostrip_settings::apply_lsp_port` where the
-port is ApoStrip-owned and published through the shared LSP snapshot; changes
-from the APO or controller are pushed into open widgets.
+Each `HPF`, `Gate`, `Compressor` and `Limiter` box in the **Chain** view has an
+**Open** button that opens the real LSP UI for that stage; the button changes to
+**Close** while the window is open (closing the window with its title-bar X also
+tears that stage down). The checkbox inside a box enables or bypasses the stage.
+The **Chain** view also keeps the time graph (with limiter gain reduction
+overlaid), meters and stage toggles. Changes made in a native plugin window are
+mapped back to `Settings` with
+`apostrip_settings::apply_lsp_port` where the port is ApoStrip-owned and
+published through the shared LSP snapshot; changes from the APO or controller
+are pushed into open widgets. **About…** shows the ApoStrip and embedded LSP
+versions, a link to the repository, and the embedded license and third-party
+notice texts.
 
 **Calibrate:** measures the microphone instead of asking you to set controls by
 hand. Start an app that uses the microphone, stay quiet for two seconds while it

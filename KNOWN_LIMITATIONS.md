@@ -161,10 +161,10 @@ This project is deliberately small. The following are known and accepted.
     restart.
 
 33. **The controller uses native plugin windows for parameters.** The
-    graph-only chain view keeps the time graph, meters, gain-reduction graphs,
-    stage toggles, presets and native-window buttons; HPF/Gate/Compressor/Limiter
-    parameters are edited only in the native LSP windows opened from the
-    **Plugin windows** row. A single host thread owns the chain and all open
-    windows; closing a title-bar X is implemented by subclassing the LSP window
-    because LSP itself ignores the close messages.
+    graph-only chain view keeps the time graph, meters, stage toggles and
+    per-stage **Open** buttons; HPF/Gate/Compressor/Limiter
+    parameters are edited only in the native LSP windows opened from those
+    buttons. A single host thread owns the chain and all open windows; closing a
+    title-bar X is implemented by subclassing the LSP window because LSP itself
+    ignores the close messages.
 
