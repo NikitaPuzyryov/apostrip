@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <clipPath id="tile"><rect x="8" y="8" width="240" height="240" rx="52"/></clipPath>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#282a32"/>
+      <stop offset="1" stop-color="#18191d"/>
+    </linearGradient>
+    <linearGradient id="area" gradientUnits="userSpaceOnUse" x1="0" y1="66" x2="0" y2="248">
+      <stop offset="0" stop-color="#00a9b8" stop-opacity="0.38"/>
+      <stop offset="1" stop-color="#00a9b8" stop-opacity="0.03"/>
+    </linearGradient>
+  </defs>
+
+  <g clip-path="url(#tile)">
+    <rect width="256" height="256" fill="url(#bg)"/>
+
+    <!-- grid and unity line -->
+    <path d="M48 0V256M89 0V256M171 0V256M212 0V256M0 88H256M0 129H256M0 170H256M0 211H256"
+          stroke="#3b3d48" stroke-width="2" fill="none"/>
+    <path d="M0 256L256 0" stroke="#50535f" stroke-width="3" fill="none"/>
+
+    <!-- area under curve -->
+    <path d="M48.2 256L78 150Q82 136 92 126L112 106Q130 88 148 81.4L176 71Q190 66 204 66H256V256Z"
+          fill="url(#area)"/>
+
+    <!-- limiter ceiling -->
+    <path d="M0 38H256" stroke="#4a78d8" stroke-width="6"/>
+    <path d="M0 45H256" stroke="#cf3fdc" stroke-width="6"/>
+
+    <!-- threshold -->
+    <path d="M130 48V256" stroke="#cf3fdc" stroke-width="5" opacity="0.8"/>
+
+    <!-- gate, compressor, limiter curve -->
+    <path d="M48.2 256L78 150Q82 136 92 126L112 106Q130 88 148 81.4L176 71Q190 66 204 66H256"
+          fill="none" stroke="#08b4c4" stroke-width="14" stroke-linejoin="round"/>
+
+    <!-- operating point -->
+    <circle cx="130" cy="91" r="13" fill="#1b1c21" stroke="#5fe3ee" stroke-width="6"/>
+  </g>
+
+  <rect x="10" y="10" width="236" height="236" rx="50" fill="none" stroke="#2b7f8f" stroke-width="4"/>
+</svg>
