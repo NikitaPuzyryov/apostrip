@@ -240,7 +240,12 @@ impl Calibrator {
             self.close_requested = false;
             open = false;
         }
-        self.open = open;
+        if open {
+            self.open = true;
+        } else {
+            // Reopening after X or Close starts from the first stage again.
+            *self = Self::new();
+        }
         let changed = *settings != before;
         if changed {
             *settings = settings.sanitized();
@@ -883,6 +888,43 @@ mod tests {
         meters.in_peak_l_db = -12.0;
         calibrator.advance(&meters, &mut settings);
         assert_eq!(calibrator.gain_peak_db, -3.0);
+    }
+
+    #[test]
+    fn closing_resets_calibration_state() {
+        let ctx = egui::Context::default();
+        let mut calibrator = Calibrator::new();
+        calibrator.open();
+        calibrator.phase = Phase::Done;
+        calibrator.noise_db = -42.0;
+        calibrator.active_in_db = -30.0;
+        calibrator.result = Some(Calibration {
+            gate_threshold_db: -50.0,
+            comp_threshold_db: -30.0,
+            makeup_db: 10.0,
+        });
+        calibrator.close_requested = true;
+        let mut settings = Settings::default();
+        let meters = Meters::silent();
+        let display = MeterDisplay::default();
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(900.0, 700.0),
+            )),
+            ..Default::default()
+        };
+        let output = ctx.run_ui(input, |ui| {
+            calibrator.ui(ui, &mut settings, &meters, None, &display, false);
+        });
+        output.drop_without_applying_deltas();
+        assert!(!calibrator.open);
+        assert_eq!(calibrator.phase, Phase::Idle);
+        assert_eq!(calibrator.noise_db, -120.0);
+        assert!(calibrator.result.is_none());
+
+        calibrator.open();
+        assert_eq!(calibrator.phase, Phase::Idle);
     }
 
     #[test]
