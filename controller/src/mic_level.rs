@@ -3,22 +3,10 @@
 //! This changes the endpoint's digital slider only; hardware gain dials on USB
 //! microphones and audio interfaces are untouched.
 
-use windows::core::PCWSTR;
+use windows::core::{create_instance, init_sta, PCWSTR};
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{eCapture, eConsole, IMMDeviceEnumerator, MMDeviceEnumerator};
-use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_APARTMENTTHREADED,
-};
-
-struct ComGuard(bool);
-
-impl Drop for ComGuard {
-    fn drop(&mut self) {
-        if self.0 {
-            unsafe { CoUninitialize() };
-        }
-    }
-}
+use windows::Win32::System::Com::CLSCTX_ALL;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LevelInfo {
@@ -46,12 +34,10 @@ fn with_endpoint<T>(
     endpoint: Option<&str>,
     action: impl FnOnce(&IAudioEndpointVolume) -> Result<T, String>,
 ) -> Result<T, String> {
-    let initialized = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-    let _com = ComGuard(initialized.is_ok());
+    let _apartment = init_sta().ok();
     unsafe {
-        let enumerator: IMMDeviceEnumerator =
-            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
-                .map_err(|error| format!("cannot open the audio endpoint enumerator: {error}"))?;
+        let enumerator: IMMDeviceEnumerator = create_instance(&MMDeviceEnumerator)
+            .map_err(|error| format!("cannot open the audio endpoint enumerator: {error}"))?;
         let device = if let Some(endpoint) = endpoint {
             let full = full_endpoint_id(endpoint);
             let wide: Vec<u16> = full.encode_utf16().chain(std::iter::once(0)).collect();

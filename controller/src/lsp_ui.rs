@@ -31,12 +31,11 @@ use lsp_host::dsp::{Chain, Lv2Library};
 use lsp_host::ui::{seed_lsp_last_version, UiInstance, UiLibrary};
 use lsp_meta::{PluginKind, PortDirection};
 use shared::{Mapping, AUDIO_RING_SAMPLES, LSP_PORT_SLOTS, LSP_SNAPSHOT_VALUES};
-use windows::core::PCWSTR;
+use windows::core::{init_sta, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
-use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     mouse_event, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
 };
@@ -694,13 +693,11 @@ pub fn run_host(
         latency as f64 * 1000.0 / sample_rate as f64
     ));
 
-    let com_initialized = unsafe {
-        let hr = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        if hr.is_err() {
-            reporter.line(format!("  warning: CoInitializeEx failed: {hr:?}"));
-            false
-        } else {
-            true
+    let apartment = match init_sta() {
+        Ok(apartment) => Some(apartment),
+        Err(error) => {
+            reporter.line(format!("  warning: CoInitializeEx failed: {error:?}"));
+            None
         }
     };
     let ui_lib = UiLibrary::load(&ui_path)
@@ -766,9 +763,7 @@ pub fn run_host(
         }
     }
     if host.uis.is_empty() && !options.keep_alive {
-        if com_initialized {
-            unsafe { CoUninitialize() };
-        }
+        drop(apartment);
         return Err("no LSP UI could be instantiated".to_string());
     }
     host.push_all_to_uis(&mut reporter);
@@ -902,9 +897,7 @@ pub fn run_host(
         restore_close_subclass(ui.widget());
     }
     host.uis.clear();
-    if com_initialized {
-        unsafe { CoUninitialize() };
-    }
+    drop(apartment);
 
     let report = Report {
         ui_count,
