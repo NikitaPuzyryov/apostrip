@@ -84,10 +84,12 @@ impl InstallState {
         }
     }
 
+    pub fn endpoint(&self, id: &str) -> Option<&endpoints::Endpoint> {
+        self.endpoints.iter().find(|endpoint| endpoint.id == id)
+    }
+
     pub fn device_name(&self, id: &str) -> String {
-        self.endpoints
-            .iter()
-            .find(|endpoint| endpoint.id == id)
+        self.endpoint(id)
             .map(|endpoint| endpoint.label.clone())
             .unwrap_or_else(|| id.to_string())
     }

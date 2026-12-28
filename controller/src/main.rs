@@ -267,6 +267,27 @@ struct FileNote {
     at: Instant,
 }
 
+/// Full plugin state that still has to reach the shared block once the APO has
+/// reported the stream's channel layout.
+enum PendingSnapshot {
+    /// Device profile: reset LSP-only ports to defaults, then apply this map.
+    Profile(Option<Vec<settings::PluginPorts>>),
+    /// Portable preset: merge into the existing snapshot so a partial file
+    /// leaves the other LSP-only ports untouched.
+    Merge(Vec<settings::PluginPorts>),
+}
+
+struct ProfileChoice {
+    candidates: Vec<usize>,
+}
+
+#[derive(Clone, Copy)]
+enum ProfileAction {
+    Adopt(usize),
+    Fresh,
+    Dismiss,
+}
+
 struct App {
     settings: Settings,
     meters: Meters,
@@ -281,7 +302,20 @@ struct App {
     next_retry: Instant,
     needs_push: bool,
     settings_generation: u64,
-    pending_plugins: Option<Vec<settings::PluginPorts>>,
+    profiles: settings::LiveStore,
+    active_profile: Option<usize>,
+    active_endpoint: Option<String>,
+    profile_choice: Option<ProfileChoice>,
+    /// The ambiguous-GUID prompt was left unanswered/dismissed: keep the
+    /// chain at defaults and do not create a new profile until the user picks
+    /// one or edits the settings.
+    hold_defaults: bool,
+    pending_snapshot: Option<PendingSnapshot>,
+    /// Wait briefly after a stream channel-layout change so an APO publishing
+    /// its own defaults on layout mismatch cannot overwrite the profile
+    /// snapshot we re-apply right after it.
+    pending_not_before: Option<Instant>,
+    seen_channels: u32,
     file_note: Option<FileNote>,
     about: about::AboutDialog,
 }
@@ -289,12 +323,30 @@ struct App {
 impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         apostrip_ui::apply_theme(&cc.egui_ctx);
-        let loaded = settings::load_live();
+        let install = install::InstallState::new();
+        let endpoint_id = install.status.endpoint.clone();
+        let endpoint = endpoint_id
+            .as_deref()
+            .and_then(|id| install.endpoint(id))
+            .cloned();
+        let loaded = settings::load_live(
+            endpoint_id.as_deref(),
+            endpoint.as_ref(),
+            &install.endpoints,
+        );
+        let profile_choice = if loaded.ambiguous.is_empty() {
+            None
+        } else {
+            Some(ProfileChoice {
+                candidates: loaded.ambiguous,
+            })
+        };
+        let hold_defaults = profile_choice.is_some();
         let mut app = Self {
             settings: loaded.settings,
             meters: Meters::silent(),
             editor: apostrip_ui::ChainEditor::new(),
-            install: install::InstallState::new(),
+            install,
             calibrate: calibrate::Calibrator::new(),
             lsp_ui: lsp_ui::UiState::default(),
             mapping: None,
@@ -304,7 +356,14 @@ impl App {
             next_retry: Instant::now(),
             needs_push: true,
             settings_generation: 0,
-            pending_plugins: loaded.plugins,
+            profiles: loaded.store,
+            active_profile: loaded.profile,
+            active_endpoint: endpoint_id,
+            profile_choice,
+            hold_defaults,
+            pending_snapshot: Some(PendingSnapshot::Profile(loaded.plugins)),
+            pending_not_before: None,
+            seen_channels: 0,
             file_note: None,
             about: about::AboutDialog::default(),
         };
@@ -349,15 +408,168 @@ impl App {
                 self.open_error = None;
                 self.mapping = Some(m);
                 self.needs_push = true;
-                if let Some(plugins) = self.pending_plugins.take() {
-                    if let Err(error) = self.apply_plugins(&plugins) {
-                        self.open_error = Some(error);
-                    }
-                    self.push_settings();
-                }
+                self.flush_pending_snapshot();
+                self.push_settings();
             }
             Err(e) => self.open_error = Some(e),
         }
+    }
+
+    /// Follow install/move operations: load the profile for the newly bound
+    /// device, or ask when its old identity matches more than one profile.
+    fn sync_endpoint(&mut self) {
+        let installed = self.install.status.endpoint.clone();
+        if installed == self.active_endpoint {
+            return;
+        }
+        // Persist the outgoing device's latest shared state before switching.
+        self.save_live();
+        self.pending_not_before = None;
+        if installed.is_none() {
+            // Uninstalled: leave the current UI settings visible; the profile
+            // itself stays saved for a later reinstall.
+            self.active_endpoint = None;
+            return;
+        }
+        self.active_endpoint = installed.clone();
+        let endpoint = installed
+            .as_deref()
+            .and_then(|id| self.install.endpoint(id))
+            .cloned();
+        let present = self.install.endpoints.clone();
+        let resolution = self.profiles.resolve(
+            installed.as_deref().unwrap_or(""),
+            endpoint.as_ref(),
+            &present,
+        );
+        match resolution {
+            settings::Resolution::Matched { index, relinked } => {
+                let (settings, plugins) = {
+                    let profile = &self.profiles.profiles[index];
+                    (
+                        Settings::from(profile.state.clone()).sanitized(),
+                        profile.state.lsp_plugins.clone(),
+                    )
+                };
+                self.settings = settings;
+                self.pending_snapshot = Some(PendingSnapshot::Profile(plugins));
+                self.active_profile = Some(index);
+                self.profile_choice = None;
+                self.hold_defaults = false;
+                if relinked {
+                    settings::save_live(&self.profiles);
+                }
+            }
+            settings::Resolution::Ambiguous(candidates) => {
+                self.settings = Settings::default();
+                self.pending_snapshot = Some(PendingSnapshot::Profile(None));
+                self.active_profile = None;
+                self.profile_choice = Some(ProfileChoice { candidates });
+                self.hold_defaults = true;
+            }
+            settings::Resolution::New => {
+                self.settings = Settings::default();
+                self.pending_snapshot = Some(PendingSnapshot::Profile(None));
+                self.active_profile = None;
+                self.profile_choice = None;
+                self.hold_defaults = false;
+            }
+        }
+        self.flush_pending_snapshot();
+        self.push_settings();
+        self.needs_push = true;
+    }
+
+    fn flush_pending_snapshot(&mut self) -> bool {
+        if self.pending_snapshot.is_none() {
+            return false;
+        }
+        if self
+            .pending_not_before
+            .is_some_and(|at| Instant::now() < at)
+        {
+            return false;
+        }
+        let Some(mapping) = &self.mapping else {
+            return false;
+        };
+        let block = mapping.block();
+        let (_, channels) = block.format();
+        if !(1..=2).contains(&channels) {
+            return false;
+        }
+        let Some(pending) = self.pending_snapshot.take() else {
+            return false;
+        };
+        let result = match &pending {
+            PendingSnapshot::Profile(plugins) => {
+                state::apply_profile_to_block(block, &self.settings, plugins.as_deref())
+            }
+            PendingSnapshot::Merge(plugins) => {
+                state::apply_to_block(block, &self.settings, plugins)
+            }
+        };
+        if result.is_err() {
+            self.pending_snapshot = Some(pending);
+            return false;
+        }
+        self.pending_not_before = None;
+        true
+    }
+
+    fn block_format_known(&self) -> bool {
+        self.mapping
+            .as_ref()
+            .map(|mapping| matches!(mapping.block().format().1, 1 | 2))
+            .unwrap_or(false)
+    }
+
+    fn existing_plugins(&self) -> Option<Vec<settings::PluginPorts>> {
+        self.active_profile
+            .and_then(|index| self.profiles.profiles.get(index))
+            .and_then(|profile| profile.state.lsp_plugins.clone())
+    }
+
+    fn adopt_profile(&mut self, index: usize) {
+        let Some(endpoint) = self
+            .active_endpoint
+            .as_deref()
+            .and_then(|id| self.install.endpoint(id))
+            .cloned()
+        else {
+            return;
+        };
+        self.profiles.relink(index, &endpoint);
+        let (settings, plugins) = {
+            let profile = &self.profiles.profiles[index];
+            (
+                Settings::from(profile.state.clone()).sanitized(),
+                profile.state.lsp_plugins.clone(),
+            )
+        };
+        self.settings = settings;
+        self.pending_snapshot = Some(PendingSnapshot::Profile(plugins));
+        self.pending_not_before = None;
+        self.active_profile = Some(index);
+        self.profile_choice = None;
+        self.hold_defaults = false;
+        settings::save_live(&self.profiles);
+        self.flush_pending_snapshot();
+        self.push_settings();
+        self.needs_push = true;
+    }
+
+    fn start_fresh(&mut self) {
+        self.profile_choice = None;
+        self.hold_defaults = false;
+        self.active_profile = None;
+        self.settings = Settings::default();
+        self.pending_snapshot = Some(PendingSnapshot::Profile(None));
+        self.pending_not_before = None;
+        self.save_live();
+        self.flush_pending_snapshot();
+        self.push_settings();
+        self.needs_push = true;
     }
 
     fn poll_mapping(&mut self) {
@@ -373,7 +585,7 @@ impl App {
 
         // Copy everything out of the mapping before changing `self`: the
         // borrow of the mapped block would otherwise keep the app borrowed.
-        let (heartbeat, meters, generation, snapshot) = {
+        let (heartbeat, meters, generation, snapshot, channels) = {
             let Some(m) = &self.mapping else {
                 return;
             };
@@ -386,8 +598,27 @@ impl App {
                     snapshot = Some(candidate.sanitized());
                 }
             }
-            (block.heartbeat(), block.meters(), generation, snapshot)
+            (
+                block.heartbeat(),
+                block.meters(),
+                generation,
+                snapshot,
+                block.format().1,
+            )
         };
+
+        // A stream layout change can make the APO republish its chain defaults
+        // (for the other mono/stereo snapshot layout). Re-apply the active
+        // profile's symbol-keyed plugin state once the lock has settled.
+        if channels != self.seen_channels {
+            self.seen_channels = channels;
+            if self.active_profile.is_some() && matches!(channels, 1 | 2) {
+                if self.pending_snapshot.is_none() {
+                    self.pending_snapshot = Some(PendingSnapshot::Profile(self.existing_plugins()));
+                }
+                self.pending_not_before = Some(now + Duration::from_millis(120));
+            }
+        }
 
         if heartbeat != self.last_heartbeat {
             // If the APO was gone (audiodg restart), push our settings again as
@@ -403,10 +634,14 @@ impl App {
         if let Some(candidate) = snapshot {
             if candidate != self.settings {
                 self.settings = candidate;
+                self.hold_defaults = false;
                 self.save_live();
             }
         }
         self.settings_generation = generation;
+        if self.pending_not_before.is_some_and(|at| now >= at) {
+            self.push_settings();
+        }
         if self.needs_push {
             if let Some(m) = &self.mapping {
                 m.block().write_settings(&self.settings);
@@ -418,16 +653,21 @@ impl App {
         }
     }
 
-    fn push_settings(&self) {
+    fn push_settings(&mut self) {
+        self.flush_pending_snapshot();
         if let Some(m) = &self.mapping {
             let block = m.block();
-            if block.lsp_generation() != 0 {
-                let (_, channels) = block.format();
+            let (_, channels) = block.format();
+            if self.pending_snapshot.is_none()
+                && block.lsp_generation() != 0
+                && block.lsp_channels() == channels
+                && (1..=2).contains(&channels)
+            {
                 let variant = state::variant_for_channels(channels);
                 let mut values = [0.0f32; LSP_SNAPSHOT_VALUES];
-                if block.read_lsp_ports(&mut values) {
+                if block.read_lsp_ports(&mut values, channels) {
                     state::overlay_mapped_ports(&mut values, &self.settings, variant);
-                    block.write_lsp_ports(&values);
+                    block.write_lsp_ports(&values, channels);
                 }
             }
             block.write_settings(&self.settings);
@@ -441,13 +681,31 @@ impl App {
         state::snapshot_from_block(mapping.block(), &self.settings)
     }
 
-    /// Persist the live central file with the full plugin state when the
-    /// shared snapshot is available; fall back to a previously loaded state.
-    fn save_live(&self) {
-        let plugins = self
-            .snapshot_plugins()
-            .or_else(|| self.pending_plugins.clone());
-        settings::save_live(&self.settings, plugins.as_deref());
+    /// Persist the active device profile with the full plugin state. When the
+    /// shared snapshot is not available yet, keep the loaded profile's state.
+    fn save_live(&mut self) {
+        if self.hold_defaults && self.active_profile.is_none() {
+            return;
+        }
+        self.flush_pending_snapshot();
+        let plugins = match &self.pending_snapshot {
+            // A deferred/not-yet-published snapshot is authoritative; do not
+            // overwrite it with whatever defaults the APO just republished.
+            Some(PendingSnapshot::Profile(plugins)) => plugins.clone(),
+            Some(PendingSnapshot::Merge(plugins)) => Some(plugins.clone()),
+            None => self.snapshot_plugins().or_else(|| self.existing_plugins()),
+        };
+        let endpoint_id = self.active_endpoint.clone().unwrap_or_default();
+        let endpoint = self.install.endpoint(&endpoint_id).cloned();
+        let index = self.profiles.save_state(
+            self.active_profile,
+            &endpoint_id,
+            endpoint.as_ref(),
+            &self.settings,
+            plugins.as_deref(),
+        );
+        self.active_profile = Some(index);
+        settings::save_live(&self.profiles);
     }
 
     /// Write a loaded full plugin state into the shared snapshot. The APO and
@@ -591,19 +849,23 @@ impl App {
         };
         match settings::load_from(&path) {
             Ok(loaded) => {
-                // Becomes the live settings immediately; the full plugin state
-                // is published now, or kept for the next APO connection.
+                // Becomes the live settings and active device profile
+                // immediately; the full plugin state is published now, or kept
+                // for the next APO connection/known stream format.
                 let lsp_version = loaded.lsp_version.clone();
                 self.settings = loaded.settings;
+                self.hold_defaults = false;
+                self.pending_not_before = None;
                 let had_plugins = loaded.plugins.is_some();
+                self.flush_pending_snapshot();
                 if let Some(plugins) = loaded.plugins {
-                    if self.mapping.is_some() {
+                    if self.mapping.is_some() && self.block_format_known() {
                         if let Err(error) = self.apply_plugins(&plugins) {
                             self.note(true, error);
                             return;
                         }
                     } else {
-                        self.pending_plugins = Some(plugins);
+                        self.pending_snapshot = Some(PendingSnapshot::Merge(plugins));
                     }
                 }
                 self.save_live();
@@ -641,6 +903,7 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         self.poll_mapping();
         self.install.poll();
+        self.sync_endpoint();
         let active = self.mapping.is_some() && self.last_hb_change.elapsed() <= STALE_AFTER;
         let before = self.settings;
 
@@ -702,6 +965,47 @@ impl eframe::App for App {
             self.install.show_setup = open;
         }
 
+        if let Some(candidates) = self.profile_choice.as_ref().map(|c| c.candidates.clone()) {
+            let mut action = None;
+            let device = self
+                .active_endpoint
+                .as_deref()
+                .map(|id| self.install.device_name(id))
+                .unwrap_or_default();
+            egui::Window::new("Device settings")
+                .collapsible(false)
+                .resizable(false)
+                .default_width(420.0)
+                .show(&ctx, |ui| {
+                    ui.label(format!(
+                        "\"{device}\" may be a device whose Windows ID changed. \
+                         Choose the saved settings to reuse, or start fresh."
+                    ));
+                    ui.add_space(4.0);
+                    for index in candidates {
+                        if ui.button(self.profiles.profile_label(index)).clicked() {
+                            action = Some(ProfileAction::Adopt(index));
+                        }
+                    }
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        if ui.button("Start fresh").clicked() {
+                            action = Some(ProfileAction::Fresh);
+                        }
+                        if ui.button("Leave at defaults for now").clicked() {
+                            action = Some(ProfileAction::Dismiss);
+                        }
+                    });
+                    ui.small("Old profiles are always kept.");
+                });
+            match action {
+                Some(ProfileAction::Adopt(index)) => self.adopt_profile(index),
+                Some(ProfileAction::Fresh) => self.start_fresh(),
+                Some(ProfileAction::Dismiss) => self.profile_choice = None,
+                None => {}
+            }
+        }
+
         self.about.show(&ctx);
 
         let meter_display = self.editor.meter_display();
@@ -717,6 +1021,7 @@ impl eframe::App for App {
 
         if self.settings != before {
             self.settings = self.settings.sanitized();
+            self.hold_defaults = false;
             self.save_live();
             self.push_settings();
         }

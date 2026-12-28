@@ -25,7 +25,7 @@ plus the output of `apostrip-installer.exe list`.
      `{D3993A3F-99C2-4402-B5EC-A92A0367664B}` at suffix `,7` for EFX (default),
      `,5` for SFX, or `,6` for MFX.
 6. Confirm the backup JSON exists under `%ProgramData%\ApoStrip\backup\` and the
-   shared file `%ProgramData%\ApoStrip\shared_v1.bin` exists.
+   shared file `%ProgramData%\ApoStrip\shared_v2.bin` exists.
 7. Run `apostrip-installer.exe status`: exactly one of the SFX/MFX/EFX bindings
    must be `bound`. Reinstalling must not leave the APO in a second slot
    (otherwise it processes the stream twice).
@@ -118,8 +118,11 @@ regulates downward only.
    link are shown; clicking the link opens the repository. Select text in each
    licence tab, copy with Ctrl+C, and right-click for the Copy / Copy all menu.
 4. Change every setting, close the controller, reopen it. Values must be
-   restored from `%APPDATA%\ApoStrip\settings.json` and pushed to the APO,
-   including the full `lsp_plugins` control-port snapshot.
+   restored from the active device profile in `%APPDATA%\ApoStrip\settings.json`
+   and pushed to the APO, including the full `lsp_plugins` control-port snapshot.
+   Install on a second microphone and confirm each device keeps its own
+   settings when moved back and forth; a simulated endpoint GUID change (same
+   hardware) must relink to the old profile, not create a duplicate.
 5. Load a legacy `settings.json` (one with `gate_open_dbfs`,
    `gate_close_dbfs`, `gate_attenuation_db` and the old limiter keys). It must
    migrate without a crash: the gate fields become threshold, zone and

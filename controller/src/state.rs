@@ -21,6 +21,17 @@ pub fn variant_for_channels(channels: u32) -> Variant {
     }
 }
 
+/// Only 1- and 2-channel layouts exist in the LSP chain. Zero means the APO
+/// has not reported the stream format yet, so a raw-index snapshot cannot be
+/// interpreted safely.
+pub fn variant_for_known_channels(channels: u32) -> Option<Variant> {
+    match channels {
+        0 => None,
+        1 => Some(Variant::Mono),
+        _ => Some(Variant::Stereo),
+    }
+}
+
 pub fn stage_index(kind: PluginKind) -> usize {
     match kind {
         PluginKind::Hpf => 0,
@@ -138,15 +149,36 @@ pub fn merge_plugins(
     overlay_mapped_ports(values, settings, variant);
 }
 
+/// Fresh port defaults for one channel layout, before ApoStrip overrides.
+pub fn default_values(variant: Variant) -> [f32; LSP_SNAPSHOT_VALUES] {
+    let mut values = [0.0f32; LSP_SNAPSHOT_VALUES];
+    for kind in PluginKind::ALL {
+        let stage = stage_index(kind);
+        for port in lsp_meta::plugin(kind, variant)
+            .ports
+            .iter()
+            .filter(|port| port.direction == PortDirection::Input && port.is_control())
+        {
+            let slot = stage * LSP_PORT_SLOTS + port.index as usize;
+            if slot < values.len() {
+                values[slot] = port.default;
+            }
+        }
+    }
+    values
+}
+
 /// Read the full plugin state from the shared block and convert it to maps.
+/// Returns `None` when the snapshot is absent, busy, or written for the other
+/// channel layout.
 pub fn snapshot_from_block(block: &SharedBlock, settings: &Settings) -> Option<Vec<PluginPorts>> {
     if block.lsp_generation() == 0 {
         return None;
     }
     let (_, channels) = block.format();
-    let variant = variant_for_channels(channels);
+    let variant = variant_for_known_channels(channels)?;
     let mut values = [0.0f32; LSP_SNAPSHOT_VALUES];
-    if !block.read_lsp_ports(&mut values) {
+    if !block.read_lsp_ports(&mut values, channels) {
         return None;
     }
     Some(collect_plugins(&values, settings, variant))
@@ -160,13 +192,36 @@ pub fn apply_to_block(
     plugins: &[PluginPorts],
 ) -> Result<(), String> {
     let (_, channels) = block.format();
-    let variant = variant_for_channels(channels);
+    let variant = variant_for_known_channels(channels)
+        .ok_or_else(|| "the audio stream format is not known yet".to_string())?;
     let mut values = [0.0f32; LSP_SNAPSHOT_VALUES];
-    if block.lsp_generation() != 0 {
-        let _ = block.read_lsp_ports(&mut values);
+    if block.lsp_generation() != 0 && block.read_lsp_ports(&mut values, channels) {
+        // keep the exact existing LSP-only values for a partial file
+    } else {
+        values = default_values(variant);
     }
     merge_plugins(&mut values, settings, variant, plugins);
-    if block.write_lsp_ports(&values) {
+    if block.write_lsp_ports(&values, channels) {
+        Ok(())
+    } else {
+        Err("could not publish the LSP plugin state".to_string())
+    }
+}
+
+/// Publish a complete device-profile snapshot. Unlike [`apply_to_block`], a
+/// missing plugin map means LSP defaults instead of preserving whatever the
+/// previous device left in the shared block.
+pub fn apply_profile_to_block(
+    block: &SharedBlock,
+    settings: &Settings,
+    plugins: Option<&[PluginPorts]>,
+) -> Result<(), String> {
+    let (_, channels) = block.format();
+    let variant = variant_for_known_channels(channels)
+        .ok_or_else(|| "the audio stream format is not known yet".to_string())?;
+    let mut values = default_values(variant);
+    merge_plugins(&mut values, settings, variant, plugins.unwrap_or(&[]));
+    if block.write_lsp_ports(&values, channels) {
         Ok(())
     } else {
         Err("could not publish the LSP plugin state".to_string())

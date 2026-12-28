@@ -151,7 +151,7 @@ same commands with the build paths filled in.
 ## Controller
 
 Run `apostrip.exe` as the interactive user. It opens the shared block
-at `%ProgramData%\ApoStrip\shared_v1.bin` (created by the installer or by the
+at `%ProgramData%\ApoStrip\shared_v2.bin` (created by the installer or by the
 APO). If the APO has not loaded yet, or its heartbeat is stale, the window shows
 **APO not running** and keeps retrying. The controller needs OpenGL 2.0; without
 it, `egui_glow` refuses to start (the APO itself is unaffected).
@@ -162,13 +162,18 @@ Voicemeeter, Steam Streaming) are tagged **[virtual]** and dimmed. When several
 devices share a friendly name, the picker appends the adapter name so the rows
 are distinguishable.
 
-Settings are persisted per user in `%APPDATA%\ApoStrip\settings.json` and pushed
-to the APO through a seqlock. The file stores the full input control-port state
-of all four LSP plugins (`lsp_plugins`), so a restart restores the native plugin
-controls exactly. Only one controller instance is supported; last writer wins.
-**Settings file > Save to file…** writes the chain and every plugin control to a
-JSON file, and **Load from file…** makes a saved file live immediately. See
-`docs/LSP-STATE.md` for the schema.
+Settings are persisted per user in `%APPDATA%\ApoStrip\settings.json`, one
+profile per recording device, and pushed to the APO through a seqlock. Each
+profile stores the ApoStrip fields plus the full input control-port state of all
+four LSP plugins (`lsp_plugins`), so switching devices or restarting restores
+that device's native plugin controls. If Windows re-enumerates the installed
+device under a new endpoint GUID, the controller follows the hardware to its
+old profile and otherwise asks before creating a fresh one. Only one controller
+instance is supported; last writer wins.
+**Settings file > Save to file…** writes the current chain and every plugin
+control to a portable single-chain preset JSON file, and **Load from file…**
+makes that preset live for the active device immediately. See
+`docs/LSP-STATE.md` for both schemas.
 
 Each `HPF`, `Gate`, `Compressor` and `Limiter` box in the **Chain** view has an
 **Open** button that opens the real LSP UI for that stage; the button changes to

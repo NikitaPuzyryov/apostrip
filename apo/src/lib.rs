@@ -545,6 +545,10 @@ impl Apo {
         let mut settings = Settings::default();
         if let Some(block) = self.block() {
             let _ = block.read_settings(&mut settings);
+            // Advertise the layout before the snapshot is published/applied,
+            // so a controller reacting to the new format never tags a snapshot
+            // with the previous stream's channel count.
+            block.set_format(rate, channels as u32);
         }
 
         let cfg = to_processor_config(rate, channels, &settings);
@@ -557,7 +561,9 @@ impl Apo {
         let processor = match LspProcessor::new(&settings, rate, channels, max_frames) {
             Ok(mut p) => {
                 if let Some(block) = self.block() {
-                    if block.lsp_generation() == 0 {
+                    if block.lsp_generation() == 0 || block.lsp_channels() != channels as u32 {
+                        // No snapshot yet, or it belongs to the other channel
+                        // layout: publish this chain's defaults for its layout.
                         p.publish_full_state(block);
                     } else {
                         p.apply_full_state(block);
@@ -595,9 +601,6 @@ impl Apo {
 
         self.latency_100ns.store(latency, Ordering::Release);
         self.channels.store(channels as u32, Ordering::Release);
-        if let Some(block) = self.block() {
-            block.set_format(rate, channels as u32);
-        }
         self.log.push(LOG_LOCKED, rate);
         Ok(())
     }

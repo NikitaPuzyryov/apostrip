@@ -22,8 +22,8 @@ use std::ptr;
 pub const MAGIC: u32 = 0x534F_5041;
 /// Block ABI version: bump on any `SharedBlock`/`SettingsBlock` layout change.
 /// A mismatched header is detected by [`SharedBlock::is_valid`] and reinitialised.
-pub const VERSION: u32 = 1;
-pub const SHARED_FILE_NAME: &str = "shared_v1.bin";
+pub const VERSION: u32 = 2;
+pub const SHARED_FILE_NAME: &str = "shared_v2.bin";
 pub const MAPPING_SIZE: usize = 1 << 20;
 /// Interleaved pre-DSP input samples kept for the controller's shadow chain.
 /// At 48 kHz this is about 2.7 s of mono audio.
@@ -207,6 +207,8 @@ pub struct SharedBlock {
     /// Seqlock and generation for the full LSP control-port snapshot.
     pub lsp_seq: AtomicU32,
     pub lsp_generation: AtomicU64,
+    /// Channel count the snapshot's raw port indices were written for.
+    pub lsp_channels: AtomicU32,
     lsp_ports: [AtomicU32; LSP_SNAPSHOT_VALUES],
     /// Single-writer/single-reader ring of pre-DSP input samples. Indices are
     /// in samples, not frames; the format is interleaved by `channels`.
@@ -237,6 +239,7 @@ impl SharedBlock {
         // left by a crashed previous process.
         self.settings_seq.store(0, Ordering::Relaxed);
         self.lsp_generation.store(0, Ordering::Relaxed);
+        self.lsp_channels.store(0, Ordering::Relaxed);
         self.lsp_seq.store(0, Ordering::Relaxed);
         self.magic.store(MAGIC, Ordering::Release);
         self.version.store(VERSION, Ordering::Release);
@@ -257,10 +260,16 @@ impl SharedBlock {
         self.lsp_generation.load(Ordering::Acquire)
     }
 
+    /// Channel count of the current snapshot layout; zero before the first write.
+    pub fn lsp_channels(&self) -> u32 {
+        self.lsp_channels.load(Ordering::Acquire)
+    }
+
     /// Publish the full four-plugin control-port snapshot. Values are indexed
     /// as `stage * LSP_PORT_SLOTS + port_index`; unused slots may be zero.
+    /// `channels` records which mono/stereo port layout the indices follow.
     /// Returns `false` for a wrong-sized slice.
-    pub fn write_lsp_ports(&self, values: &[f32]) -> bool {
+    pub fn write_lsp_ports(&self, values: &[f32], channels: u32) -> bool {
         if values.len() != LSP_SNAPSHOT_VALUES {
             return false;
         }
@@ -295,13 +304,15 @@ impl SharedBlock {
                 Ordering::Relaxed,
             );
         }
+        self.lsp_channels.store(channels, Ordering::Relaxed);
         self.lsp_seq.store(seq.wrapping_add(2), Ordering::Release);
         self.lsp_generation.fetch_add(1, Ordering::Release);
         true
     }
 
-    /// Read a consistent full LSP control-port snapshot.
-    pub fn read_lsp_ports(&self, out: &mut [f32]) -> bool {
+    /// Read a consistent full LSP control-port snapshot only if it was written
+    /// for `channels`' port layout.
+    pub fn read_lsp_ports(&self, out: &mut [f32], channels: u32) -> bool {
         if out.len() < LSP_SNAPSHOT_VALUES {
             return false;
         }
@@ -310,6 +321,9 @@ impl SharedBlock {
             if before & 1 != 0 {
                 core::hint::spin_loop();
                 continue;
+            }
+            if self.lsp_channels.load(Ordering::Relaxed) != channels {
+                return false;
             }
             for (slot, value) in self.lsp_ports.iter().zip(out.iter_mut()) {
                 *value = f32::from_bits(slot.load(Ordering::Relaxed));
@@ -623,7 +637,7 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-/// `%ProgramData%\ApoStrip\shared_v1.bin`.
+/// `%ProgramData%\ApoStrip\shared_v2.bin`.
 pub fn shared_file_path() -> Option<PathBuf> {
     std::env::var_os("ProgramData")
         .map(PathBuf::from)

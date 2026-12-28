@@ -12,12 +12,17 @@ const NAME_KEY_14: &str = "{A45C254E-DF1C-4EFD-8020-67D146A850E0},14";
 const NAME_KEY_2: &str = "{A45C254E-DF1C-4EFD-8020-67D146A850E0},2";
 const ENUMERATOR_KEY: &str = "{A45C254E-DF1C-4EFD-8020-67D146A850E0},24";
 const ADAPTER_KEY: &str = "{B3F8FA53-0004-438E-9003-51A46E139BFC},6";
+const INSTANCE_KEY: &str = "{B3F8FA53-0004-438E-9003-51A46E139BFC},2";
 
 #[derive(Clone, Debug)]
 pub struct Endpoint {
     pub id: String,
     pub state: u32,
     pub name: String,
+    /// Device instance path such as `USB\VID_08BB&PID_2902&MI_00\...`,
+    /// without the registry's `{1}.` prefix. Survives an endpoint GUID change
+    /// better than the GUID itself.
+    pub device_instance: Option<String>,
     /// Adapter/interface name, e.g. `USB Audio CODEC` or
     /// `Steam Streaming Microphone`.
     pub adapter: Option<String>,
@@ -93,10 +98,12 @@ pub fn list_capture_endpoints() -> io::Result<Vec<Endpoint>> {
         let enumerator = props
             .as_ref()
             .and_then(|props| read_string(props, ENUMERATOR_KEY));
+        let device_instance = props.as_ref().and_then(read_device_instance);
         endpoints.push(Endpoint {
             id,
             state,
             name,
+            device_instance,
             adapter,
             enumerator,
             label: String::new(),
@@ -116,6 +123,24 @@ fn read_string(key: &RegKey, name: &str) -> Option<String> {
     let value = key.get_value::<String, _>(name).ok()?;
     let value = value.trim();
     (!value.is_empty()).then(|| value.to_string())
+}
+
+/// MMDevices stores the device instance path as an indirect value like
+/// `{1}.USB\VID_08BB&PID_2902&MI_00\7&6940925&0&0000`.
+fn read_device_instance(key: &RegKey) -> Option<String> {
+    let raw = read_string(key, INSTANCE_KEY)?;
+    strip_instance_prefix(&raw).map(str::to_string)
+}
+
+fn strip_instance_prefix(raw: &str) -> Option<&str> {
+    let path = raw
+        .strip_prefix('{')
+        .and_then(|rest| rest.split_once("}."))
+        .filter(|(prefix, _)| !prefix.is_empty() && prefix.chars().all(|c| c.is_ascii_digit()))
+        .map(|(_, path)| path)
+        .unwrap_or(raw)
+        .trim();
+    (!path.is_empty()).then_some(path)
 }
 
 /// Give every endpoint a display label. Duplicate friendly names get the
@@ -175,13 +200,27 @@ fn short_id(id: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{assign_labels, Endpoint};
+    use super::{assign_labels, strip_instance_prefix, Endpoint};
+
+    #[test]
+    fn device_instance_prefix_is_stripped() {
+        assert_eq!(
+            strip_instance_prefix("{1}.USB\\VID_08BB&PID_2902&MI_00\\7&6940925&0&0000"),
+            Some("USB\\VID_08BB&PID_2902&MI_00\\7&6940925&0&0000")
+        );
+        assert_eq!(
+            strip_instance_prefix("HDAUDIO\\FUNC_01\\1&0000"),
+            Some("HDAUDIO\\FUNC_01\\1&0000")
+        );
+        assert_eq!(strip_instance_prefix("  "), None);
+    }
 
     fn endpoint(id: &str, name: &str, adapter: &str, enumerator: &str) -> Endpoint {
         Endpoint {
             id: id.to_string(),
             state: 1,
             name: name.to_string(),
+            device_instance: Some(format!("USB\\VID_TEST\\{id}")),
             adapter: Some(adapter.to_string()),
             enumerator: Some(enumerator.to_string()),
             label: String::new(),

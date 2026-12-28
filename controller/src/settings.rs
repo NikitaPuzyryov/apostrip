@@ -6,10 +6,14 @@
 //! an old settings file is migrated on first load. The optional
 //! `lsp_plugins` block stores every input control port of the four LSP
 //! plugins; see `docs/LSP-STATE.md`.
+//!
+//! The live file (`%APPDATA%\ApoStrip\settings.json`) is a list of per-device
+//! profiles; exported presets stay a single flat `Persisted` chain.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use apostrip_installer::endpoints::Endpoint;
 use serde::{Deserialize, Serialize};
 use shared::Settings;
 
@@ -217,6 +221,335 @@ impl From<Persisted> for Settings {
     }
 }
 
+fn nonempty(value: &Option<String>) -> Option<String> {
+    value
+        .as_deref()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(str::to_string)
+}
+
+/// One recording device's settings. `profile_id` stays stable when Windows
+/// re-enumerates the device under a new endpoint GUID; `endpoint_id` follows
+/// the current GUID.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct DeviceProfile {
+    #[serde(default)]
+    pub profile_id: String,
+    #[serde(default)]
+    pub endpoint_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_instance: Option<String>,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adapter: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enumerator: Option<String>,
+    #[serde(flatten)]
+    pub state: Persisted,
+}
+
+impl DeviceProfile {
+    fn bound(profile_id: String, endpoint: &Endpoint, state: Persisted) -> Self {
+        let mut profile = Self {
+            profile_id,
+            state,
+            ..Self::default()
+        };
+        profile.set_identity(endpoint);
+        profile
+    }
+
+    fn unassigned(profile_id: String, state: Persisted) -> Self {
+        Self {
+            profile_id,
+            state,
+            ..Self::default()
+        }
+    }
+
+    fn set_identity(&mut self, endpoint: &Endpoint) {
+        self.endpoint_id = endpoint.id.clone();
+        self.device_instance = nonempty(&endpoint.device_instance);
+        self.name = endpoint.name.trim().to_string();
+        self.adapter = nonempty(&endpoint.adapter);
+        self.enumerator = nonempty(&endpoint.enumerator);
+    }
+
+    fn claimed_by_other(&self, present: &[Endpoint], target_id: &str) -> bool {
+        // Only a currently active endpoint claims its profile. A stale
+        // "not present"/"unplugged" registry entry from the old GUID must not
+        // prevent the re-enumerated device from inheriting the profile.
+        !self.endpoint_id.is_empty()
+            && present.iter().any(|endpoint| {
+                endpoint.is_active()
+                    && !endpoint.id.eq_ignore_ascii_case(target_id)
+                    && endpoint.id.eq_ignore_ascii_case(&self.endpoint_id)
+            })
+    }
+
+    fn same_instance(&self, endpoint: &Endpoint) -> bool {
+        match (
+            nonempty(&self.device_instance),
+            nonempty(&endpoint.device_instance),
+        ) {
+            (Some(a), Some(b)) => a.eq_ignore_ascii_case(&b),
+            _ => false,
+        }
+    }
+
+    fn same_weak(&self, endpoint: &Endpoint) -> bool {
+        let name_matches = !self.name.trim().is_empty()
+            && self.name.trim().eq_ignore_ascii_case(endpoint.name.trim());
+        let opt_matches = |a: &Option<String>, b: &Option<String>| match (nonempty(a), nonempty(b))
+        {
+            (Some(a), Some(b)) => a.eq_ignore_ascii_case(&b),
+            (None, None) => true,
+            _ => false,
+        };
+        name_matches
+            && opt_matches(&self.adapter, &endpoint.adapter)
+            && opt_matches(&self.enumerator, &endpoint.enumerator)
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LiveStore {
+    pub profiles: Vec<DeviceProfile>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Resolution {
+    /// Exact match, or an automatic relink of a unique candidate.
+    Matched {
+        index: usize,
+        relinked: bool,
+    },
+    /// Several old profiles could be this device; the user must choose.
+    Ambiguous(Vec<usize>),
+    New,
+}
+
+impl LiveStore {
+    fn next_profile_id(&self, base: &str) -> String {
+        let base = if base.trim().is_empty() {
+            "unassigned"
+        } else {
+            base
+        };
+        if !self.profiles.iter().any(|p| p.profile_id == base) {
+            return base.to_string();
+        }
+        let mut n = 1u32;
+        loop {
+            let candidate = format!("{base}-{n}");
+            if !self.profiles.iter().any(|p| p.profile_id == candidate) {
+                return candidate;
+            }
+            n += 1;
+        }
+    }
+
+    /// Find the profile for `endpoint_id`. A unique hardware-identity match or
+    /// a unique friendly-name fingerprint is relinked automatically; ambiguous
+    /// candidates are returned for the UI to ask the user.
+    pub fn resolve(
+        &mut self,
+        endpoint_id: &str,
+        endpoint: Option<&Endpoint>,
+        present: &[Endpoint],
+    ) -> Resolution {
+        if let Some(index) = self
+            .profiles
+            .iter()
+            .position(|p| p.endpoint_id.eq_ignore_ascii_case(endpoint_id))
+        {
+            if let Some(endpoint) = endpoint {
+                self.profiles[index].set_identity(endpoint);
+            }
+            return Resolution::Matched {
+                index,
+                relinked: false,
+            };
+        }
+
+        let Some(endpoint) = endpoint else {
+            // Installed endpoint vanished after a driver/Windows update and
+            // there is only an unassigned legacy profile: show that until the
+            // user picks the replacement device.
+            if !endpoint_id.is_empty() {
+                let unassigned: Vec<usize> = self
+                    .profiles
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, p)| p.endpoint_id.is_empty())
+                    .map(|(i, _)| i)
+                    .collect();
+                if unassigned.len() == 1 {
+                    return Resolution::Matched {
+                        index: unassigned[0],
+                        relinked: false,
+                    };
+                }
+            }
+            return Resolution::New;
+        };
+
+        let strong: Vec<usize> = self
+            .profiles
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| {
+                !p.claimed_by_other(present, &endpoint.id) && p.same_instance(endpoint)
+            })
+            .map(|(i, _)| i)
+            .collect();
+        if strong.len() == 1 {
+            let index = strong[0];
+            self.profiles[index].set_identity(endpoint);
+            return Resolution::Matched {
+                index,
+                relinked: true,
+            };
+        }
+        if strong.len() > 1 {
+            return Resolution::Ambiguous(strong);
+        }
+
+        let weak: Vec<usize> = self
+            .profiles
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| !p.claimed_by_other(present, &endpoint.id) && p.same_weak(endpoint))
+            .map(|(i, _)| i)
+            .collect();
+        if weak.len() == 1 {
+            let index = weak[0];
+            self.profiles[index].set_identity(endpoint);
+            return Resolution::Matched {
+                index,
+                relinked: true,
+            };
+        }
+        if weak.len() > 1 {
+            return Resolution::Ambiguous(weak);
+        }
+
+        // A legacy flat file migrated before any device was known becomes an
+        // unassigned profile; attach it to the first device the user installs.
+        let unassigned: Vec<usize> = self
+            .profiles
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| {
+                p.endpoint_id.is_empty() && p.device_instance.is_none() && p.name.is_empty()
+            })
+            .map(|(i, _)| i)
+            .collect();
+        if unassigned.len() == 1 {
+            let index = unassigned[0];
+            self.profiles[index].set_identity(endpoint);
+            return Resolution::Matched {
+                index,
+                relinked: true,
+            };
+        }
+        Resolution::New
+    }
+
+    pub fn relink(&mut self, index: usize, endpoint: &Endpoint) {
+        if index >= self.profiles.len() {
+            return;
+        }
+        if self.profiles[index].profile_id.is_empty() {
+            let id = self.next_profile_id(&endpoint.id);
+            self.profiles[index].profile_id = id;
+        }
+        self.profiles[index].set_identity(endpoint);
+    }
+
+    /// Save the active chain state into the active profile (or create one).
+    pub fn save_state(
+        &mut self,
+        active: Option<usize>,
+        endpoint_id: &str,
+        endpoint: Option<&Endpoint>,
+        settings: &Settings,
+        plugins: Option<&[PluginPorts]>,
+    ) -> usize {
+        let state = persisted_with_plugins(settings, plugins);
+        if let Some(index) = active.filter(|index| *index < self.profiles.len()) {
+            let profile = &mut self.profiles[index];
+            profile.state = state;
+            if let Some(endpoint) = endpoint {
+                if profile.endpoint_id.is_empty()
+                    || profile.endpoint_id.eq_ignore_ascii_case(&endpoint.id)
+                {
+                    profile.set_identity(endpoint);
+                }
+            }
+            return index;
+        }
+
+        let profile = match endpoint {
+            Some(endpoint) => {
+                let id = self.next_profile_id(&endpoint.id);
+                DeviceProfile::bound(id, endpoint, state)
+            }
+            None => {
+                // No installed endpoint (or only a vanished one): keep the
+                // settings in an unassigned profile that a later device adopts.
+                let _ = endpoint_id;
+                let id = self.next_profile_id("");
+                DeviceProfile::unassigned(id, state)
+            }
+        };
+        self.profiles.push(profile);
+        self.profiles.len() - 1
+    }
+
+    pub fn profile_label(&self, index: usize) -> String {
+        let Some(profile) = self.profiles.get(index) else {
+            return String::new();
+        };
+        let mut label = if profile.name.trim().is_empty() {
+            "(unnamed device)".to_string()
+        } else {
+            profile.name.clone()
+        };
+        if let Some(adapter) = &profile.adapter {
+            if !label
+                .to_ascii_lowercase()
+                .contains(&adapter.to_ascii_lowercase())
+            {
+                label.push_str(" · ");
+                label.push_str(adapter);
+            }
+        }
+        if !profile.endpoint_id.is_empty() {
+            let short: String = profile
+                .endpoint_id
+                .trim_start_matches('{')
+                .chars()
+                .take(8)
+                .collect();
+            label.push_str(&format!(" ({short})"));
+        }
+        label
+    }
+
+    pub fn save_to(&self, path: &Path) -> Result<(), String> {
+        let text = serde_json::to_string_pretty(self)
+            .map_err(|e| format!("cannot encode settings: {e}"))?;
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        std::fs::write(path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))
+    }
+}
+
 fn settings_path() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(|p| PathBuf::from(p).join("ApoStrip").join("settings.json"))
 }
@@ -306,63 +639,132 @@ fn looks_like_settings(text: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Load the live central settings, including full plugin state when present.
-pub fn load_live() -> Loaded {
-    let Some(path) = settings_path() else {
-        return Loaded {
-            settings: Settings::default(),
-            plugins: None,
-            lsp_version: None,
-        };
-    };
-    match std::fs::read_to_string(&path) {
-        Ok(text) => match serde_json::from_str::<Persisted>(&text) {
-            Ok(persisted) => {
-                let migrated = text.contains("gate_open_dbfs")
-                    || text.contains("limiter_threshold_db")
-                    || text.contains("limiter_shape")
-                    || text.contains("vad_enabled");
-                let settings = Settings::from(persisted.clone()).sanitized();
-                if migrated {
-                    // Converge the file once, dropping the legacy keys.
-                    save_live(&settings, persisted.lsp_plugins.as_deref());
+/// The active device selected from the live profile file.
+pub struct LoadedLive {
+    pub store: LiveStore,
+    pub profile: Option<usize>,
+    pub settings: Settings,
+    pub plugins: Option<Vec<PluginPorts>>,
+    /// Candidate old profiles when the endpoint GUID changed ambiguously.
+    pub ambiguous: Vec<usize>,
+}
+
+/// Load the live per-device settings file, migrating the old flat format.
+pub fn load_live(
+    endpoint_id: Option<&str>,
+    endpoint: Option<&Endpoint>,
+    present: &[Endpoint],
+) -> LoadedLive {
+    load_live_path(settings_path().as_deref(), endpoint_id, endpoint, present)
+}
+
+fn load_live_path(
+    path: Option<&Path>,
+    endpoint_id: Option<&str>,
+    endpoint: Option<&Endpoint>,
+    present: &[Endpoint],
+) -> LoadedLive {
+    let mut store = LiveStore::default();
+    let mut migrated = false;
+    let mut legacy_settings = None;
+
+    if let Some(path) = path {
+        if let Ok(text) = std::fs::read_to_string(path) {
+            match serde_json::from_str::<serde_json::Value>(&text) {
+                Ok(value) if value.get("profiles").is_some() => {
+                    if let Ok(parsed) = serde_json::from_value::<LiveStore>(value) {
+                        store = parsed;
+                    }
                 }
-                Loaded {
-                    settings,
-                    plugins: persisted.lsp_plugins,
-                    lsp_version: persisted.lsp_version,
+                Ok(_) if looks_like_settings(&text) => {
+                    if let Ok(persisted) = serde_json::from_str::<Persisted>(&text) {
+                        legacy_settings = Some(Settings::from(persisted).sanitized());
+                    }
                 }
+                _ => {}
             }
-            Err(_) => Loaded {
-                settings: Settings::default(),
-                plugins: None,
-                lsp_version: None,
-            },
-        },
-        Err(_) => Loaded {
-            settings: Settings::default(),
-            plugins: None,
-            lsp_version: None,
-        },
+        }
+    }
+
+    if let Some(settings) = legacy_settings {
+        // The old flat file's `lsp_plugins` came from an untagged raw-index
+        // snapshot; it cannot be attributed to a mono/stereo layout, so drop it.
+        let state = Persisted::from(&settings);
+        let profile = match endpoint {
+            Some(endpoint) => {
+                let id = store.next_profile_id(&endpoint.id);
+                DeviceProfile::bound(id, endpoint, state)
+            }
+            None => {
+                let id = store.next_profile_id("");
+                DeviceProfile::unassigned(id, state)
+            }
+        };
+        store.profiles.push(profile);
+        migrated = true;
+    }
+
+    let id = endpoint_id.unwrap_or("");
+    let (profile, settings, plugins, ambiguous, relinked) =
+        match store.resolve(id, endpoint, present) {
+            Resolution::Matched { index, relinked } => {
+                let profile = &store.profiles[index];
+                (
+                    Some(index),
+                    Settings::from(profile.state.clone()).sanitized(),
+                    profile.state.lsp_plugins.clone(),
+                    Vec::new(),
+                    relinked,
+                )
+            }
+            Resolution::Ambiguous(indices) => (None, Settings::default(), None, indices, false),
+            Resolution::New => (None, Settings::default(), None, Vec::new(), false),
+        };
+
+    if migrated || relinked {
+        if let Some(path) = path {
+            let _ = store.save_to(path);
+        }
+    }
+
+    LoadedLive {
+        store,
+        profile,
+        settings,
+        plugins,
+        ambiguous,
     }
 }
 
-/// Save the live central file, including full plugin state when available.
-pub fn save_live(settings: &Settings, plugins: Option<&[PluginPorts]>) {
+/// Save the live per-device file.
+pub fn save_live(store: &LiveStore) {
     let Some(path) = settings_path() else {
         return;
     };
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    if let Ok(text) = serde_json::to_string_pretty(&persisted_with_plugins(settings, plugins)) {
-        let _ = std::fs::write(path, text);
-    }
+    let _ = store.save_to(&path);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn endpoint(
+        id: &str,
+        instance: Option<&str>,
+        name: &str,
+        adapter: Option<&str>,
+        enumerator: Option<&str>,
+    ) -> Endpoint {
+        Endpoint {
+            id: id.to_string(),
+            state: 1,
+            name: name.to_string(),
+            device_instance: instance.map(str::to_string),
+            adapter: adapter.map(str::to_string),
+            enumerator: enumerator.map(str::to_string),
+            label: String::new(),
+        }
+    }
 
     #[test]
     fn legacy_agc_file_migrates() {
@@ -419,9 +821,9 @@ mod tests {
         let settings = Settings::quiet_mic_defaults();
         save_to_with_plugins(&settings, None, &path).expect("save");
 
-        // The export must be interchangeable with the live settings file.
+        // The export must be interchangeable with the old flat live format.
         let text = std::fs::read_to_string(&path).expect("read");
-        let persisted: Persisted = serde_json::from_str(&text).expect("live format");
+        let persisted: Persisted = serde_json::from_str(&text).expect("flat format");
 
         let loaded = load_from(&path).expect("load");
         let _ = std::fs::remove_file(&path);
@@ -470,5 +872,232 @@ mod tests {
         let result = load_from(&path);
         let _ = std::fs::remove_file(&path);
         assert!(result.is_err(), "a random object must not reset the chain");
+    }
+
+    #[test]
+    fn legacy_live_file_migrates_into_profile_and_drops_plugins() {
+        let path = temp_file("legacy-live");
+        let mut persisted = Persisted::from(&Settings::lsp_defaults());
+        persisted.comp_threshold_db = -33.0;
+        persisted.lsp_version = Some("1.2.38".to_string());
+        persisted.lsp_plugins = Some(vec![PluginPorts {
+            stage: "hpf".to_string(),
+            ports: [("g_in".to_string(), 0.0)].into_iter().collect(),
+        }]);
+        std::fs::write(&path, serde_json::to_string_pretty(&persisted).unwrap()).unwrap();
+
+        let ep = endpoint(
+            "{new}",
+            Some("USB\\VID_08BB&PID_2902\\1"),
+            "Behringer X1222 Input",
+            Some("USB Audio CODEC"),
+            Some("USB"),
+        );
+        let loaded = load_live_path(
+            Some(&path),
+            Some(&ep.id),
+            Some(&ep),
+            std::slice::from_ref(&ep),
+        );
+        assert_eq!(loaded.profile, Some(0));
+        assert_eq!(loaded.settings.comp_threshold_db, -33.0);
+        assert!(
+            loaded.plugins.is_none(),
+            "untagged snapshot must be dropped"
+        );
+        assert_eq!(loaded.store.profiles.len(), 1);
+        let profile = &loaded.store.profiles[0];
+        assert_eq!(profile.endpoint_id, "{new}");
+        assert_eq!(
+            profile.device_instance.as_deref(),
+            Some("USB\\VID_08BB&PID_2902\\1")
+        );
+        assert!(profile.state.lsp_plugins.is_none());
+
+        // The file was converged to the profile list.
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("\"profiles\""));
+        assert!(!text.contains("lsp_plugins"));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn changed_guid_relinks_by_device_instance() {
+        let old = endpoint(
+            "{old}",
+            Some("USB\\VID_1\\inst"),
+            "Mic",
+            Some("Adapter"),
+            Some("USB"),
+        );
+        let new = endpoint(
+            "{new}",
+            Some("USB\\VID_1\\inst"),
+            "Mic",
+            Some("Adapter"),
+            Some("USB"),
+        );
+        let mut store = LiveStore::default();
+        let index = store.save_state(
+            None,
+            &old.id,
+            Some(&old),
+            &Settings::quiet_mic_defaults(),
+            None,
+        );
+        assert_eq!(store.profiles[index].profile_id, "{old}");
+
+        let resolved = store.resolve(&new.id, Some(&new), std::slice::from_ref(&new));
+        assert_eq!(
+            resolved,
+            Resolution::Matched {
+                index,
+                relinked: true
+            }
+        );
+        assert_eq!(store.profiles[index].profile_id, "{old}");
+        assert_eq!(store.profiles[index].endpoint_id, "{new}");
+    }
+
+    #[test]
+    fn changed_guid_and_instance_relinks_by_unique_fingerprint() {
+        let old = endpoint(
+            "{old}",
+            Some("old-inst"),
+            "Mic",
+            Some("Adapter"),
+            Some("USB"),
+        );
+        let new = endpoint(
+            "{new}",
+            Some("new-inst"),
+            "Mic",
+            Some("Adapter"),
+            Some("USB"),
+        );
+        let mut store = LiveStore::default();
+        let index = store.save_state(
+            None,
+            &old.id,
+            Some(&old),
+            &Settings::quiet_mic_defaults(),
+            None,
+        );
+
+        let resolved = store.resolve(&new.id, Some(&new), std::slice::from_ref(&new));
+        assert_eq!(
+            resolved,
+            Resolution::Matched {
+                index,
+                relinked: true
+            }
+        );
+        assert_eq!(store.profiles[index].endpoint_id, "{new}");
+    }
+
+    #[test]
+    fn ambiguous_fingerprint_does_not_relink() {
+        let old_a = endpoint("{a}", Some("a-inst"), "Mic", Some("Adapter"), Some("USB"));
+        let old_b = endpoint("{b}", Some("b-inst"), "Mic", Some("Adapter"), Some("USB"));
+        let new = endpoint(
+            "{new}",
+            Some("new-inst"),
+            "Mic",
+            Some("Adapter"),
+            Some("USB"),
+        );
+        let mut store = LiveStore::default();
+        store.save_state(
+            None,
+            &old_a.id,
+            Some(&old_a),
+            &Settings::quiet_mic_defaults(),
+            None,
+        );
+        store.save_state(
+            None,
+            &old_b.id,
+            Some(&old_b),
+            &Settings::lsp_defaults(),
+            None,
+        );
+
+        let resolved = store.resolve(&new.id, Some(&new), std::slice::from_ref(&new));
+        assert_eq!(resolved, Resolution::Ambiguous(vec![0, 1]));
+        assert_eq!(store.profiles[0].endpoint_id, "{a}");
+        assert_eq!(store.profiles[1].endpoint_id, "{b}");
+
+        store.relink(1, &new);
+        assert_eq!(store.profiles[1].endpoint_id, "{new}");
+        assert_eq!(store.profiles[1].profile_id, "{b}");
+        assert_eq!(store.profiles[0].endpoint_id, "{a}");
+    }
+
+    #[test]
+    fn profile_claimed_by_present_endpoint_is_not_stolen() {
+        let old = endpoint("{old}", Some("inst"), "Mic", Some("Adapter"), Some("USB"));
+        let other = endpoint(
+            "{other}",
+            Some("inst-2"),
+            "Mic 2",
+            Some("Adapter"),
+            Some("USB"),
+        );
+        let mut store = LiveStore::default();
+        store.save_state(None, &old.id, Some(&old), &Settings::default(), None);
+
+        // The old endpoint is still active, so identical hardware cannot take
+        // its profile.
+        let resolved = store.resolve(&other.id, Some(&other), &[old.clone(), other.clone()]);
+        assert_eq!(resolved, Resolution::New);
+        assert_eq!(store.profiles[0].endpoint_id, "{old}");
+    }
+
+    #[test]
+    fn stale_endpoint_entry_does_not_claim_profile() {
+        let mut old = endpoint("{old}", Some("inst"), "Mic", Some("Adapter"), Some("USB"));
+        let new = endpoint("{new}", Some("inst"), "Mic", Some("Adapter"), Some("USB"));
+        old.state = 4; // not present: the old registry entry lingers
+        let mut store = LiveStore::default();
+        let index = store.save_state(None, &old.id, Some(&old), &Settings::default(), None);
+
+        let resolved = store.resolve(&new.id, Some(&new), &[old.clone(), new.clone()]);
+        assert_eq!(
+            resolved,
+            Resolution::Matched {
+                index,
+                relinked: true
+            }
+        );
+        assert_eq!(store.profiles[index].endpoint_id, "{new}");
+    }
+
+    #[test]
+    fn profiles_round_trip_with_plugins() {
+        let path = temp_file("store");
+        let ep = endpoint("{ep}", Some("inst"), "Mic", Some("Adapter"), Some("USB"));
+        let mut store = LiveStore::default();
+        let plugins = vec![PluginPorts {
+            stage: "gate".to_string(),
+            ports: [("cdw".to_string(), 42.0)].into_iter().collect(),
+        }];
+        store.save_state(
+            None,
+            &ep.id,
+            Some(&ep),
+            &Settings::lsp_defaults(),
+            Some(&plugins),
+        );
+        store.save_to(&path).expect("save");
+        let loaded: LiveStore =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).expect("parse");
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(loaded.profiles.len(), 1);
+        assert_eq!(loaded.profiles[0].endpoint_id, "{ep}");
+        assert_eq!(loaded.profiles[0].device_instance.as_deref(), Some("inst"));
+        assert_eq!(
+            loaded.profiles[0].state.lsp_plugins.as_deref(),
+            Some(plugins.as_slice())
+        );
     }
 }

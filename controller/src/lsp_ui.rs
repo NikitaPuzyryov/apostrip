@@ -743,7 +743,8 @@ pub fn run_host(
         placements: [None; 4],
         next_cascade: 0,
     };
-    if host.block.block().lsp_generation() == 0 {
+    let initial = host.block.block();
+    if initial.lsp_generation() == 0 || initial.lsp_channels() != host.channels as u32 {
         host.publish_lsp_state();
     } else {
         host.poll_lsp_state(&mut reporter);
@@ -976,7 +977,7 @@ impl Host {
             }
         }
         let block = self.block.block();
-        if block.write_lsp_ports(&values) {
+        if block.write_lsp_ports(&values, self.channels as u32) {
             self.last_lsp_generation = block.lsp_generation();
             true
         } else {
@@ -991,7 +992,7 @@ impl Host {
             return;
         }
         let mut values = [0.0f32; LSP_SNAPSHOT_VALUES];
-        if !block.read_lsp_ports(&mut values) {
+        if !block.read_lsp_ports(&mut values, self.channels as u32) {
             return;
         }
         for kind in PluginKind::ALL {

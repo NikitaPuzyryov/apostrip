@@ -218,7 +218,7 @@ warns in the setup window.
 ## 5. Shared-memory protocol
 
 The block is a **file-backed** mapping at
-`%ProgramData%\ApoStrip\shared_v1.bin`, not a named `Global\` mapping.
+`%ProgramData%\ApoStrip\shared_v2.bin`, not a named `Global\` mapping.
 
 The APO opens (and, if needed, creates) the file in `Initialize` (off the
 real-time thread), maps it read/write, and initializes the header. The
@@ -256,7 +256,7 @@ the first stream. If the APO creates it first, the same SDDL is applied.
 ```
 SharedBlock
   magic: u32            0x534F5041 ("APOS" little-endian)
-  version: u32          1 (a mismatched header is rejected and reinitialized)
+  version: u32          2 (a mismatched header is rejected and reinitialized)
   size: u32             sizeof(SharedBlock)
   heartbeat: AtomicU64  incremented once per APOProcess call
   sample_rate: AtomicU32
@@ -274,6 +274,7 @@ SharedBlock
   settings_generation: AtomicU64  bumped on every settings write
   lsp_seq: AtomicU32              seqlock for the LSP snapshot
   lsp_generation: AtomicU64       bumped on every LSP snapshot write
+  lsp_channels: AtomicU32         channel layout (1/2) the snapshot indices use
   lsp_ports: [AtomicU32; 320]     4 LSP stages x 80 port slots, f32 as bits
   input_write: AtomicU64          pre-DSP input ring write index
   input_read: AtomicU64           pre-DSP input ring read index
@@ -282,9 +283,12 @@ SharedBlock
 
 `SettingsBlock` carries the ApoStrip-owned HPF, gate, compressor and limiter
 parameters from `apostrip-settings::Settings`. LSP-only input control ports
-travel in `lsp_ports` (see `docs/LSP-STATE.md`). There is
-no reserved area, so an old mapping is rejected by `is_valid()` and
-reinitialized by the creator (`Mapping::create_or_open`).
+travel in `lsp_ports` tagged by `lsp_channels` (see `docs/LSP-STATE.md`).
+Because the raw port indices differ between the mono and stereo variants, the
+APO republishes its own tagged defaults on a layout mismatch and ignores
+snapshots tagged for the other layout. There is no reserved area, so a v1
+mapping is rejected by `is_valid()` and reinitialized by the creator
+(`Mapping::create_or_open`).
 
 Every scalar is an atomic, including floats stored as `f32::to_bits`, so the
 seqlock never creates a Rust data race. The writer increments `settings_seq` to
@@ -423,9 +427,13 @@ controls live in the native LSP LV2 windows hosted by `lsp-host`:
   and a **Setup...** window with the device picker, effect slot, and
   install/move/uninstall actions plus LSP runtime status.
 
-Settings are saved per user in `%APPDATA%\ApoStrip\settings.json` and pushed to
-the mapping on every change and on startup. The GUI never sits in the audio
-path.
+Settings are saved per user in `%APPDATA%\ApoStrip\settings.json` as one
+profile per recording device (see `docs/LSP-STATE.md`) and pushed to the
+mapping on every change and on startup. The installed endpoint selects the
+active profile; if Windows changes the endpoint GUID, the profile follows the
+same hardware by device-instance path and then by a unique
+name+adapter+enumerator fingerprint, or asks the user when the match is
+ambiguous. The GUI never sits in the audio path.
 
 `eframe` uses `egui_glow` by default, so the controller needs **OpenGL 2.0**.
 The QEMU test VM used here has only the basic display driver and the controller

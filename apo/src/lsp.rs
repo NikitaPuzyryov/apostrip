@@ -169,21 +169,23 @@ impl LspProcessor {
                 }
             }
         }
-        if block.write_lsp_ports(&values) {
+        if block.write_lsp_ports(&values, self.channels as u32) {
             self.last_lsp_generation = block.lsp_generation();
         }
     }
 
     /// Apply the LSP-only control ports from a changed shared snapshot. The
     /// ApoStrip-owned ports stay driven by [`Self::set_config`], so stage toggles
-    /// and presets cannot be overwritten by a stale snapshot.
+    /// and presets cannot be overwritten by a stale snapshot. A snapshot written
+    /// for the other channel layout is ignored: its raw port indices would map
+    /// to different controls.
     pub fn apply_full_state(&mut self, block: &SharedBlock) {
         let generation = block.lsp_generation();
         if generation == self.last_lsp_generation {
             return;
         }
         let mut values = [0.0f32; LSP_SNAPSHOT_VALUES];
-        if !block.read_lsp_ports(&mut values) {
+        if !block.read_lsp_ports(&mut values, self.channels as u32) {
             return;
         }
         for kind in PluginKind::ALL {
@@ -353,7 +355,7 @@ mod tests {
         let gt = gate.port("gt").expect("gate gt");
         values[gate_stage * LSP_PORT_SLOTS + cdw.index as usize] = 0.75;
         values[gate_stage * LSP_PORT_SLOTS + gt.index as usize] = 0.5;
-        assert!(block.write_lsp_ports(&values));
+        assert!(block.write_lsp_ports(&values, 1));
 
         processor.apply_full_state(&block);
         let plugin = processor.chain.plugin(PluginKind::Gate).expect("gate");
@@ -363,5 +365,37 @@ mod tests {
             .get(PluginKind::Gate, "gt")
             .expect("mapped gt");
         assert!((plugin.port_value("gt").unwrap() - expected).abs() < 1e-6);
+    }
+
+    #[test]
+    fn snapshot_for_other_channel_layout_is_ignored() {
+        let Ok(mut processor) = LspProcessor::new(&Settings::default(), 48_000, 1, 512) else {
+            eprintln!("skipping: the installed LSP runtime is not available");
+            return;
+        };
+        let block = Box::new(SharedBlock::default());
+        let gate_stage = stage_index(PluginKind::Gate);
+        let gate = lsp_meta::plugin(PluginKind::Gate, lsp_meta::Variant::Mono);
+        let cdw = gate.port("cdw").expect("gate cdw");
+        let slot = gate_stage * LSP_PORT_SLOTS + cdw.index as usize;
+        let before = processor
+            .chain
+            .plugin(PluginKind::Gate)
+            .and_then(|plugin| plugin.port_value("cdw"))
+            .expect("gate cdw");
+
+        // The same raw index written for a stereo chain must not reach a mono chain.
+        let mut values = [0.0f32; LSP_SNAPSHOT_VALUES];
+        values[slot] = 0.25;
+        assert!(block.write_lsp_ports(&values, 2));
+        processor.apply_full_state(&block);
+
+        let after = processor
+            .chain
+            .plugin(PluginKind::Gate)
+            .and_then(|plugin| plugin.port_value("cdw"))
+            .expect("gate cdw");
+        assert!((after - before).abs() < 1e-6);
+        assert_eq!(block.lsp_channels(), 2);
     }
 }

@@ -41,7 +41,7 @@ This project is deliberately small. The following are known and accepted.
     `audiodg.exe` is not currently processing this endpoint (device idle, stream
     stopped, or the APO was evicted). The controller shows **APO not running**.
 10. **The shared block is file-backed.** It lives at
-    `%ProgramData%\ApoStrip\shared_v1.bin`, not in the `Global\` namespace.
+    `%ProgramData%\ApoStrip\shared_v2.bin`, not in the `Global\` namespace.
     `audiodg` runs with a restricted token that has no
     `SeCreateGlobalPrivilege`, so it cannot create a `Global\` section. The file
     keeps the same atomics/seqlock layout and is created by the installer with an
@@ -82,9 +82,10 @@ This project is deliberately small. The following are known and accepted.
     workspace tests on `windows-latest`; portable crates are also tested on
     Linux. Loading the APO in `audiodg.exe` and driving live audio still require
     the manual VM checklist in `docs/TESTING.md`.
-18. **The shared block is ABI version 1.** The header (magic, version, size) is
-    checked on open; a mismatched `shared_v1.bin` is detected and reinitialised
-    to defaults, so the APO and controller must be built and installed together.
+18. **The shared block is ABI version 2.** The header (magic, version, size) is
+    checked on open; a mismatched or old `shared_v1.bin` is ignored and the new
+    `shared_v2.bin` is detected and reinitialised to defaults, so the APO and
+    controller must be built and installed together.
 19. **One endpoint at a time.** The installer and controller record a single
     `InstalledEndpoint` and one backup per endpoint. **Move here** restores the
     old endpoint before binding the new one. Installing on several microphones
@@ -95,7 +96,12 @@ This project is deliberately small. The following are known and accepted.
     exists: the controller shows **Installed · device gone** and the old
     backup is dropped instead of restored, because the key cannot be
     recreated. Pick the device again and install; the APO is not left bound to
-    a dead id.
+    a dead id. The device's settings profile is kept: when the device is
+    installed again the controller relinks it by device-instance path or a
+    unique name+adapter+enumerator match, and asks the user if the match is
+    ambiguous. If an old flat `settings.json` predates profiles, its ApoStrip
+    fields migrate to the currently installed endpoint and its untagged
+    `lsp_plugins` is dropped.
 
 21. **LSP is the default DSP.** `apostrip-apo` builds with
     `lsp-dsp` by default; the Rust processor remains the fallback. If the
@@ -138,7 +144,7 @@ This project is deliberately small. The following are known and accepted.
     resulting service and `audiodg` state.
 
 29. **The LSP UIs need a running APO.** The controller's shadow chain
-    gets its audio and settings from shared block v1; if no endpoint has
+    gets its audio and settings from shared block v2; if no endpoint has
     processed audio yet, the ring is empty and the graphs are idle. The UIs
     also rebuild only at the format they find on open, so a sample-rate or
     channel change requires closing and reopening them.
