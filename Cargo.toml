@@ -30,7 +30,7 @@ apostrip-settings = { path = "apostrip-settings" }
 apostrip-ui = { path = "apostrip-ui" }
 lsp-meta = { path = "lsp-meta" }
 shared = { path = "shared" }
-windows = "0.62"
+windows = "0.101"
 
 [profile.release]
 # Fat LTO maximizes cross-crate optimization. It needs enough RAM at link

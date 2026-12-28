@@ -29,7 +29,7 @@ lsp-host = { path = "../lsp-host", optional = true }
 lsp-meta = { path = "../lsp-meta", optional = true }
 # `#[implement]` expands to `windows_core::` paths, so the crate needs a direct
 # dependency even though the types come from `windows`.
-windows-core = "0.62"
+windows-core = "0.101"
 windows = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Media_Audio_Apo",

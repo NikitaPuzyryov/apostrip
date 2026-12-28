@@ -11,4 +11,4 @@ repository.workspace = true
 apostrip-core = { workspace = true }
 apostrip-settings = { workspace = true }
 lsp-meta = { workspace = true }
-egui = "0.37"
+egui = "0.38"
