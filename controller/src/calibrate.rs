@@ -21,18 +21,24 @@ const CONFIRM: Duration = Duration::from_secs(2);
 /// Active speech RMS the chain aims for. -18 dBFS is the usual digital
 /// alignment level for voice, and leaves the peaks just under the limiter.
 const TARGET_ACTIVE_DB: f32 = -18.0;
-/// Makeup gain range the wizard is willing to apply. Wider than any sane
-/// microphone needs, narrow enough that a silent input cannot turn into hiss.
-const MAKEUP_RANGE: std::ops::RangeInclusive<f32> = -24.0..=36.0;
+/// Makeup gain range the wizard is willing to apply. Matches the LSP
+/// compressor's +60 dB makeup limit so quiet laptop arrays can reach the target;
+/// the Done step warns when this also raises the noise floor too far.
+const MAKEUP_RANGE: std::ops::RangeInclusive<f32> = -24.0..=60.0;
 
-/// Raw-input gain staging: peaks in this range leave 0.5–24 dB of headroom.
-/// Normal speech RMS can sit much lower and is not the target.
+/// Raw-input gain staging: peaks in this range leave 6–24 dB of headroom.
+/// Normal speech RMS can sit much lower and is not the target. Peaks above the
+/// upper bound are in the red low-headroom band.
 const GAIN_TARGET_MIN_DB: f32 = -24.0;
-const GAIN_TARGET_MAX_DB: f32 = -0.5;
+const GAIN_TARGET_MAX_DB: f32 = -6.0;
 /// Peaks below this are treated as "no speech yet" during the gain stage.
 const GAIN_SILENT_DB: f32 = -50.0;
 /// Keep the loudest recent peak visible long enough to read while adjusting.
 const GAIN_PEAK_HOLD: Duration = Duration::from_secs(2);
+/// Flag when makeup pushes the measured room/preamp noise above this.
+const AMPLIFIED_NOISE_WARNING_DB: f32 = -45.0;
+/// Flag an unreachable output target when the final makeup misses it by more.
+const TARGET_TOLERANCE_DB: f32 = 1.0;
 
 const READING: &str = "The quick brown fox jumps over the lazy dog, \
                        and keeps reading at a normal volume for a few seconds.";
@@ -52,7 +58,7 @@ enum GainHint {
     Silent,
     Low,
     Good,
-    NearCeiling,
+    LowHeadroom,
 }
 
 fn gain_hint(peak_db: f32) -> GainHint {
@@ -63,7 +69,7 @@ fn gain_hint(peak_db: f32) -> GainHint {
     } else if peak_db <= GAIN_TARGET_MAX_DB {
         GainHint::Good
     } else {
-        GainHint::NearCeiling
+        GainHint::LowHeadroom
     }
 }
 
@@ -168,6 +174,9 @@ pub struct Calibrator {
     noise_db: f32,
     active_in_db: f32,
     active_out_db: f32,
+    /// Makeup used while measuring the output in `Confirm`; `None` until the
+    /// confirmation pass has usable speech.
+    confirm_makeup_db: Option<f32>,
     gain_peak_db: f32,
     gain_peak_at: Instant,
     windows_level: Option<Result<crate::mic_level::LevelInfo, String>>,
@@ -197,6 +206,7 @@ impl Calibrator {
             noise_db: -120.0,
             active_in_db: -120.0,
             active_out_db: -120.0,
+            confirm_makeup_db: None,
             gain_peak_db: -120.0,
             gain_peak_at: Instant::now(),
             windows_level: None,
@@ -320,13 +330,16 @@ impl Calibrator {
         ui.label(
             "Read this out loud in your normal call voice, including a louder word or \
              two. Adjust the gain dial on a USB mic / audio interface until loud peaks \
-             reach the green band.",
+             reach the green band and stay out of the red band.",
         );
         ui.small(
             "If the Windows level button below is amber, click it to set the Windows \
              input level to 0 dB first.",
         );
-        ui.small("The green band is -24 to -0.5 dBFS: 0.5 to 24 dB of headroom.");
+        ui.small(
+            "Green: -24 to -6 dBFS (6 to 24 dB headroom). Red: above -6 dBFS \
+             (less than 6 dB headroom).",
+        );
         ui.add_space(4.0);
         horizontal_meters(ui, display, true);
         ui.add_space(2.0);
@@ -350,11 +363,11 @@ impl Calibrator {
                     self.gain_peak_db, -self.gain_peak_db
                 ),
             ),
-            GainHint::NearCeiling => (
-                egui::Color32::from_rgb(220, 190, 60),
+            GainHint::LowHeadroom => (
+                egui::Color32::from_rgb(220, 70, 70),
                 format!(
-                    "Peak {:.1} dBFS is close to 0 dBFS - lower the mic / interface gain \
-                     dial or set the Windows level to 0 dB below.",
+                    "Headroom low: peak {:.1} dBFS is above -6 dBFS - lower the mic / \
+                     interface gain dial or set the Windows level to 0 dB below.",
                     self.gain_peak_db
                 ),
             ),
@@ -440,6 +453,7 @@ impl Calibrator {
         self.noise_db = -120.0;
         self.active_in_db = -120.0;
         self.active_out_db = -120.0;
+        self.confirm_makeup_db = None;
         self.result = None;
         self.warning = None;
     }
@@ -542,10 +556,39 @@ impl Calibrator {
             return;
         }
         if let Some(calibration) = self.result.as_mut() {
-            calibration.makeup_db = correct_makeup(calibration.makeup_db, active_out);
+            let measured_makeup_db = calibration.makeup_db;
+            calibration.makeup_db = correct_makeup(measured_makeup_db, active_out);
             settings.comp_makeup_db = calibration.makeup_db;
+            self.confirm_makeup_db = Some(measured_makeup_db);
         }
         self.phase = Phase::Done;
+    }
+
+    fn amplified_noise_warning(&self, makeup_db: f32) -> Option<String> {
+        let noise_db = self.noise_db + makeup_db;
+        if !noise_db.is_finite() || noise_db <= AMPLIFIED_NOISE_WARNING_DB {
+            return None;
+        }
+        Some(format!(
+            "Loudness also raises room/preamp noise to about {noise_db:.0} dBFS. \
+             The gate suppresses it between words, but noise during speech remains."
+        ))
+    }
+
+    fn unreachable_target_warning(&self, makeup_db: f32) -> Option<String> {
+        let measured_makeup_db = self.confirm_makeup_db?;
+        if makeup_db < *MAKEUP_RANGE.end() - 0.05 {
+            return None;
+        }
+        let output_db = self.active_out_db + (makeup_db - measured_makeup_db);
+        if !output_db.is_finite() || output_db >= TARGET_ACTIVE_DB - TARGET_TOLERANCE_DB {
+            return None;
+        }
+        Some(format!(
+            "This microphone is too quiet for the target: at {makeup_db:+.0} dB loudness \
+             speech only reached {output_db:.0} dBFS (target {TARGET_ACTIVE_DB:.0} dBFS). \
+             A different microphone or closer placement may be needed."
+        ))
     }
 
     fn done(&mut self, ui: &mut egui::Ui, settings: &mut Settings) {
@@ -591,6 +634,12 @@ impl Calibrator {
         if let Some(warning) = &self.warning {
             ui.colored_label(egui::Color32::from_rgb(220, 190, 60), warning);
         }
+        if let Some(warning) = self.amplified_noise_warning(settings.comp_makeup_db) {
+            ui.colored_label(egui::Color32::from_rgb(220, 190, 60), warning);
+        }
+        if let Some(warning) = self.unreachable_target_warning(settings.comp_makeup_db) {
+            ui.colored_label(egui::Color32::from_rgb(220, 70, 70), warning);
+        }
 
         ui.add_space(8.0);
         ui.horizontal(|ui| {
@@ -634,7 +683,9 @@ fn horizontal_meters(ui: &mut egui::Ui, display: &MeterDisplay, target: bool) {
         .hold(display.out_hold_db);
     let mut in_meter = MeterCluster::horizontal("In", std::slice::from_ref(&input), -60.0, 0.0);
     if target {
-        in_meter = in_meter.target_band(GAIN_TARGET_MIN_DB, GAIN_TARGET_MAX_DB);
+        in_meter = in_meter
+            .target_band(GAIN_TARGET_MIN_DB, GAIN_TARGET_MAX_DB)
+            .danger_band(GAIN_TARGET_MAX_DB, 0.0);
     }
     in_meter.show(ui, 44.0);
     MeterCluster::horizontal("Out", std::slice::from_ref(&output), -60.0, 0.0).show(ui, 44.0);
@@ -662,6 +713,14 @@ mod tests {
     fn a_loud_microphone_is_turned_down() {
         let c = calibrate(-60.0, -14.0, -10.0);
         assert!(c.makeup_db < 0.0, "{c:?}");
+        assert!(in_range(c));
+    }
+
+    #[test]
+    fn a_very_quiet_microphone_reaches_the_makeup_ceiling() {
+        let c = calibrate(-90.0, -78.0, -70.0);
+        assert_eq!(c.makeup_db, *MAKEUP_RANGE.end());
+        assert_eq!(*MAKEUP_RANGE.end(), 60.0);
         assert!(in_range(c));
     }
 
@@ -715,6 +774,58 @@ mod tests {
         assert_eq!(calibrator.phase, Phase::Done);
         assert!((settings.comp_makeup_db - 16.0).abs() < 0.01);
         assert!(calibrator.warning.is_none());
+        assert_eq!(calibrator.confirm_makeup_db, Some(10.0));
+        assert!(calibrator.amplified_noise_warning(16.0).is_none());
+        assert!(calibrator.unreachable_target_warning(16.0).is_none());
+    }
+
+    #[test]
+    fn an_unreachable_target_is_flagged_at_the_makeup_ceiling() {
+        let mut calibrator = Calibrator::new();
+        calibrator.phase = Phase::Confirm;
+        calibrator.result = Some(Calibration {
+            gate_threshold_db: -50.0,
+            comp_threshold_db: -30.0,
+            makeup_db: 60.0,
+        });
+        calibrator.output_samples = vec![-30.0; 100];
+        let mut settings = Settings {
+            comp_makeup_db: 60.0,
+            ..Settings::default()
+        };
+        calibrator.correct(&mut settings);
+        assert_eq!(calibrator.phase, Phase::Done);
+        assert_eq!(settings.comp_makeup_db, 60.0);
+        assert_eq!(calibrator.confirm_makeup_db, Some(60.0));
+        let warning = calibrator
+            .unreachable_target_warning(settings.comp_makeup_db)
+            .expect("ceiling shortfall should warn");
+        assert!(warning.contains("-30 dBFS"), "{warning}");
+
+        // Lowering Loudness after calibration clears the ceiling warning.
+        assert!(calibrator.unreachable_target_warning(50.0).is_none());
+    }
+
+    #[test]
+    fn a_one_db_target_shortfall_is_tolerated() {
+        let mut calibrator = Calibrator::new();
+        calibrator.active_out_db = -19.0;
+        calibrator.confirm_makeup_db = Some(60.0);
+        assert!(calibrator.unreachable_target_warning(60.0).is_none());
+        calibrator.active_out_db = -19.1;
+        assert!(calibrator.unreachable_target_warning(60.0).is_some());
+    }
+
+    #[test]
+    fn amplified_noise_is_flagged_above_the_limit() {
+        let mut calibrator = Calibrator::new();
+        calibrator.noise_db = -70.0;
+        assert!(calibrator.amplified_noise_warning(24.9).is_none());
+        assert!(calibrator.amplified_noise_warning(25.0).is_none());
+        let warning = calibrator
+            .amplified_noise_warning(25.1)
+            .expect("noise above -45 dBFS should warn");
+        assert!(warning.contains("-45 dBFS"), "{warning}");
     }
 
     #[test]
@@ -735,6 +846,7 @@ mod tests {
         assert_eq!(calibrator.phase, Phase::Done);
         assert_eq!(settings.comp_makeup_db, 10.0);
         assert!(calibrator.warning.is_some());
+        assert!(calibrator.confirm_makeup_db.is_none());
     }
 
     #[test]
@@ -867,10 +979,10 @@ mod tests {
         assert_eq!(gain_hint(-24.0), GainHint::Good);
         assert_eq!(gain_hint(-12.0), GainHint::Good);
         assert_eq!(gain_hint(-6.0), GainHint::Good);
-        assert_eq!(gain_hint(-3.0), GainHint::Good);
-        assert_eq!(gain_hint(-0.5), GainHint::Good);
-        assert_eq!(gain_hint(-0.4), GainHint::NearCeiling);
-        assert_eq!(gain_hint(0.0), GainHint::NearCeiling);
+        assert_eq!(gain_hint(-5.9), GainHint::LowHeadroom);
+        assert_eq!(gain_hint(-3.0), GainHint::LowHeadroom);
+        assert_eq!(gain_hint(-0.5), GainHint::LowHeadroom);
+        assert_eq!(gain_hint(0.0), GainHint::LowHeadroom);
     }
 
     #[test]
@@ -922,6 +1034,7 @@ mod tests {
         assert_eq!(calibrator.phase, Phase::Idle);
         assert_eq!(calibrator.noise_db, -120.0);
         assert!(calibrator.result.is_none());
+        assert!(calibrator.confirm_makeup_db.is_none());
 
         calibrator.open();
         assert_eq!(calibrator.phase, Phase::Idle);

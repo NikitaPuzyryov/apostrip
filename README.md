@@ -193,19 +193,23 @@ hand. It first shows an input-level check with horizontal copies of the
 **Signal** pane's **In** and **Out** meters: read in your normal call voice,
 including a louder word or two, and adjust the microphone level in Windows
 Sound settings or the gain dial on a USB mic / audio interface until loud peaks
-reach the green band (−24 to −0.5 dBFS, 0.5–24 dB headroom), then press
-**Continue** (or **Skip level check**). Normal speech RMS
-can stay much lower; gain staging is peak-based. Start an app that uses the
-microphone, stay quiet for two seconds while it measures the room, then read the
-sentence on screen until the bar finishes (about seven seconds). It sets the
-gate above the room and the compressor below the loudest speech block, then
-corrects the makeup so active speech lands at about −18 dBFS RMS. The
-**Loudness** slider is the compressor's makeup gain.
+sit in the green band (−24 to −6 dBFS, 6–24 dB headroom) and stay out of the
+red band (above −6 dBFS, less than 6 dB headroom), then press **Continue** (or
+**Skip level check**). Normal speech RMS can stay much lower; gain staging is
+peak-based. Start an app that uses the microphone, stay quiet for two seconds
+while it measures the room, then read the sentence on screen until the bar
+finishes (about seven seconds). It sets the gate above the room and the
+compressor below the loudest speech block, then corrects the makeup (up to
++60 dB) so active speech lands at about −18 dBFS RMS. The **Loudness** slider
+is the compressor's makeup gain. If the makeup also lifts the measured room
+noise above −45 dBFS, or the +60 dB ceiling still cannot reach the target, the
+Done step warns and shows the estimated level.
 
 ### Gain staging
 
-Aim for call/loud-speech peaks in the green band (−24 to −0.5 dBFS); normal
-speech RMS can be much lower.
+Aim for call/loud-speech peaks in the green band (−24 to −6 dBFS), below the
+red band starting at −6 dBFS (less than 6 dB headroom); normal speech RMS can
+be much lower.
 
 - On a USB microphone or audio interface, use the hardware gain dial for the
   coarse level first.

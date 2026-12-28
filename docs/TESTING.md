@@ -141,20 +141,23 @@ Pass: persistence, migration, presets, stale-heartbeat detection and recovery.
 
 1. Open **Calibrate...**. Confirm the first stage shows **In** and **Out**
    horizontal meters with the same colours, RMS marker and peak-hold cap as the
-   **Signal** pane, and a green target band on **In** from -24 to -0.5 dBFS.
-   With the Windows Levels slider at 0 dB (or the hardware dial set for normal
-   speech), the status should react sensibly to quiet and loud speech. Confirm
-   a non-zero Windows level shows an amber "not 0 dB (click to set to 0)"
-   button; clicking it moves the Windows Levels slider for the installed
-   endpoint to 0.0 dB and disables the button (or a clear unsupported-range
-   message appears).
+   **Signal** pane, a green target band on **In** from -24 to -6 dBFS, and a
+   red low-headroom band from -6 to 0 dBFS. With the Windows Levels slider at
+   0 dB (or the hardware dial set for normal speech), the status should react
+   sensibly to quiet and loud speech. Confirm a non-zero Windows level shows an
+   amber "not 0 dB (click to set to 0)" button; clicking it moves the Windows
+   Levels slider for the installed endpoint to 0.0 dB and disables the button
+   (or a clear unsupported-range message appears).
 2. Speak quietly: the status should ask you to raise the mic/interface gain
-   dial; speak loudly into the ceiling: it should warn that peaks are close to
-   0 dBFS.
+   dial; speak loudly so peaks go above -6 dBFS: the red band should be visible
+   and the status should turn red with a low-headroom warning.
 3. Speak at normal call loudness with a louder word: peaks inside the green band
    should show a green "looks good" status. Press **Continue**.
 4. Confirm the quiet/speak/confirm stages use the same horizontal meters and
    still set the gate, compressor and loudness as before.
+5. With a very quiet microphone, confirm calibration can apply up to +60 dB
+   Loudness, warns when room noise plus makeup exceeds -45 dBFS, and shows a red
+   warning if +60 dB still lands more than 1 dB below the -18 dBFS target.
 
 ## 7. Latency
 

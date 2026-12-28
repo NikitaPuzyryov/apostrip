@@ -16,6 +16,14 @@ fn target_stroke() -> Color32 {
     Color32::from_rgba_unmultiplied(0x00, 0xC0, 0x40, 120)
 }
 
+fn danger_fill() -> Color32 {
+    Color32::from_rgba_unmultiplied(0xE5, 0x3F, 0x40, 48)
+}
+
+fn danger_stroke() -> Color32 {
+    Color32::from_rgba_unmultiplied(0xE5, 0x3F, 0x40, 170)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Orientation {
     Vertical,
@@ -61,6 +69,7 @@ pub struct MeterCluster<'a> {
     inverted: bool,
     orientation: Orientation,
     target: Option<(f32, f32)>,
+    danger: Option<(f32, f32)>,
 }
 
 impl<'a> MeterCluster<'a> {
@@ -73,6 +82,7 @@ impl<'a> MeterCluster<'a> {
             inverted: false,
             orientation: Orientation::Vertical,
             target: None,
+            danger: None,
         }
     }
 
@@ -86,6 +96,7 @@ impl<'a> MeterCluster<'a> {
             inverted: false,
             orientation: Orientation::Horizontal,
             target: None,
+            danger: None,
         }
     }
 
@@ -97,6 +108,12 @@ impl<'a> MeterCluster<'a> {
     /// Shade a target gain-staging range on the meter.
     pub fn target_band(mut self, min_db: f32, max_db: f32) -> Self {
         self.target = Some((min_db, max_db));
+        self
+    }
+
+    /// Shade a danger range on the meter, such as low-headroom peaks.
+    pub fn danger_band(mut self, min_db: f32, max_db: f32) -> Self {
+        self.danger = Some((min_db, max_db));
         self
     }
 
@@ -160,6 +177,14 @@ impl<'a> MeterCluster<'a> {
                 egui::pos2(bars_right, y0.max(y1)),
             );
             painter.rect_filled(band, egui::CornerRadius::ZERO, target_fill());
+        }
+        if let Some((min_db, max_db)) = self.danger {
+            let (y0, y1) = (y_at(min_db), y_at(max_db));
+            let band = egui::Rect::from_min_max(
+                egui::pos2(bars_left, y0.min(y1)),
+                egui::pos2(bars_right, y0.max(y1)),
+            );
+            painter.rect_filled(band, egui::CornerRadius::ZERO, danger_fill());
         }
 
         // Scale notches and labels every 6 dB. The faint line runs across the
@@ -287,6 +312,21 @@ impl<'a> MeterCluster<'a> {
                     egui::pos2(band.right(), bar_bottom),
                 ],
                 egui::Stroke::new(1.5, target_stroke()),
+            );
+        }
+        if let Some((min_db, max_db)) = self.danger {
+            let (x0, x1) = (x_at(min_db), x_at(max_db));
+            let band = egui::Rect::from_min_max(
+                egui::pos2(x0.min(x1), bar_top),
+                egui::pos2(x0.max(x1), bar_bottom),
+            );
+            painter.rect_filled(band, egui::CornerRadius::ZERO, danger_fill());
+            painter.line_segment(
+                [
+                    egui::pos2(band.left(), bar_bottom),
+                    egui::pos2(band.right(), bar_bottom),
+                ],
+                egui::Stroke::new(1.5, danger_stroke()),
             );
         }
 
