@@ -44,7 +44,8 @@ writer marker recovers after two seconds.
 * On a generation change the APO applies the non-ApoStrip ports from a snapshot
   whose tag matches its channels. ApoStrip-owned ports remain driven by the
   `Settings` mapping, so a stage toggle or preset cannot be overwritten by a
-  stale snapshot.
+  stale snapshot. This includes the HPF stage's fixed high-pass filter type and
+  IIR mode, so a snapshot can never turn it into a low-pass filter.
 * The **UI host** reads the same snapshot when it starts, applies all ports to
   its shadow chain, and publishes the full chain state after a UI write. A
   layout change tears the host down.

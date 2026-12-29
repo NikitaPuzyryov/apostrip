@@ -243,36 +243,39 @@ pub fn apply_lsp_port(settings: &mut Settings, kind: PluginKind, symbol: &str, v
     *settings != before
 }
 
-/// True when `symbol` is one of the user-facing parameters the ApoStrip
-/// [`Settings`] model owns. These are applied from `Settings`; the full LSP
-/// snapshot must leave them alone so stage toggles and presets stay coherent.
+/// True when `symbol` is one of the parameters the ApoStrip [`Settings`] model
+/// owns, either as a user-facing field or as a fixed chain choice (`ft` is
+/// always high-pass and `mode` is always IIR for zero added latency). These are
+/// applied from `Settings`; the full LSP snapshot must leave them alone so stage
+/// toggles and presets stay coherent and a snapshot can never turn the
+/// high-pass stage into a low-pass filter.
 pub fn is_settings_port(kind: PluginKind, symbol: &str) -> bool {
     matches!(
         (kind, symbol),
-        (PluginKind::Hpf, "enabled" | "fm" | "s" | "f")
-            | (
-                PluginKind::Gate,
-                "enabled" | "gt" | "gz" | "at" | "rt" | "hold" | "gr" | "mk" | "sla"
-            )
-            | (
-                PluginKind::Compressor,
-                "enabled" | "al" | "cr" | "kn" | "at" | "rt" | "hold" | "mk" | "sla"
-            )
-            | (
-                PluginKind::Limiter,
-                "enabled"
-                    | "th"
-                    | "knee"
-                    | "smooth"
-                    | "mode"
-                    | "lk"
-                    | "at"
-                    | "rt"
-                    | "alr"
-                    | "alr_at"
-                    | "alr_rt"
-                    | "slink"
-            )
+        (
+            PluginKind::Hpf,
+            "enabled" | "mode" | "ft" | "fm" | "s" | "f"
+        ) | (
+            PluginKind::Gate,
+            "enabled" | "gt" | "gz" | "at" | "rt" | "hold" | "gr" | "mk" | "sla"
+        ) | (
+            PluginKind::Compressor,
+            "enabled" | "al" | "cr" | "kn" | "at" | "rt" | "hold" | "mk" | "sla"
+        ) | (
+            PluginKind::Limiter,
+            "enabled"
+                | "th"
+                | "knee"
+                | "smooth"
+                | "mode"
+                | "lk"
+                | "at"
+                | "rt"
+                | "alr"
+                | "alr_at"
+                | "alr_rt"
+                | "slink"
+        )
     )
 }
 
@@ -423,9 +426,11 @@ mod tests {
     }
 
     #[test]
-    fn settings_ports_are_exactly_the_reverse_mapped_ones() {
+    fn settings_ports_include_fixed_filter_choices_and_leave_lsp_only_ports() {
         for (kind, symbol) in [
             (PluginKind::Hpf, "enabled"),
+            (PluginKind::Hpf, "mode"),
+            (PluginKind::Hpf, "ft"),
             (PluginKind::Hpf, "fm"),
             (PluginKind::Hpf, "s"),
             (PluginKind::Hpf, "f"),
@@ -465,14 +470,21 @@ mod tests {
         for (kind, symbol) in [
             (PluginKind::Hpf, "g_in"),
             (PluginKind::Hpf, "g_out"),
+            (PluginKind::Hpf, "zoom"),
             (PluginKind::Gate, "sci"),
             (PluginKind::Gate, "cdr"),
+            (PluginKind::Gate, "cdw"),
+            (PluginKind::Gate, "scm"),
+            (PluginKind::Gate, "showmx"),
             (PluginKind::Compressor, "scm"),
+            (PluginKind::Compressor, "scr"),
             (PluginKind::Limiter, "boost"),
+            (PluginKind::Limiter, "ovs"),
+            (PluginKind::Limiter, "dith"),
         ] {
             assert!(
                 !is_settings_port(kind, symbol),
-                "{}:{}",
+                "{}:{} is LSP-only",
                 kind.name(),
                 symbol
             );

@@ -149,7 +149,10 @@ pub fn merge_plugins(
     overlay_mapped_ports(values, settings, variant);
 }
 
-/// Fresh port defaults for one channel layout, before ApoStrip overrides.
+/// Fresh port defaults for one channel layout, starting from ApoStrip's chain
+/// choices rather than raw LSP defaults (high-pass `ft=1`, peak detector,
+/// limiter boost off, ...). LSP-only ports may still be overridden by a loaded
+/// profile or preset via [`merge_plugins`].
 pub fn default_values(variant: Variant) -> [f32; LSP_SNAPSHOT_VALUES] {
     let mut values = [0.0f32; LSP_SNAPSHOT_VALUES];
     for kind in PluginKind::ALL {
@@ -163,6 +166,15 @@ pub fn default_values(variant: Variant) -> [f32; LSP_SNAPSHOT_VALUES] {
             if slot < values.len() {
                 values[slot] = port.default;
             }
+        }
+    }
+    for port in to_lsp_ports(&Settings::default()).iter() {
+        let Some(index) = input_control_index(port.kind, variant, port.symbol) else {
+            continue;
+        };
+        let slot = stage_index(port.kind) * LSP_PORT_SLOTS + index as usize;
+        if slot < values.len() {
+            values[slot] = port.value;
         }
     }
     values
@@ -255,6 +267,75 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn profile_defaults_keep_apostrip_chain_choices() {
+        let block = Box::new(SharedBlock::default());
+        block.set_format(48_000, 1);
+        let settings = Settings::default();
+        apply_profile_to_block(&block, &settings, None).expect("publish defaults");
+
+        let mut values = [0.0f32; LSP_SNAPSHOT_VALUES];
+        assert!(block.read_lsp_ports(&mut values, 1));
+        for port in to_lsp_ports(&settings).iter() {
+            let Some(index) = input_control_index(port.kind, Variant::Mono, port.symbol) else {
+                continue;
+            };
+            let slot = stage_index(port.kind) * LSP_PORT_SLOTS + index as usize;
+            assert_eq!(
+                values[slot],
+                port.value,
+                "snapshot default overrode {}:{}",
+                port.kind.name(),
+                port.symbol
+            );
+        }
+        // Explicitly pin the ports whose LSP defaults are wrong for ApoStrip:
+        // high-pass (not LSP's default low-pass), peak detector, boost off.
+        let hpf_ft = input_control_index(PluginKind::Hpf, Variant::Mono, "ft").unwrap();
+        assert_eq!(
+            values[stage_index(PluginKind::Hpf) * LSP_PORT_SLOTS + hpf_ft as usize],
+            1.0
+        );
+        let lim_boost = input_control_index(PluginKind::Limiter, Variant::Mono, "boost").unwrap();
+        assert_eq!(
+            values[stage_index(PluginKind::Limiter) * LSP_PORT_SLOTS + lim_boost as usize],
+            0.0
+        );
+    }
+
+    #[test]
+    fn stale_lowpass_in_profile_is_corrected_to_highpass() {
+        let block = Box::new(SharedBlock::default());
+        block.set_format(48_000, 2);
+        let settings = Settings::default();
+        let variant = Variant::Stereo;
+        let hpf_ft = input_control_index(PluginKind::Hpf, variant, "ft").unwrap();
+        let gate_cdw = input_control_index(PluginKind::Gate, variant, "cdw").unwrap();
+        let plugins = vec![
+            PluginPorts {
+                stage: "hpf".into(),
+                ports: BTreeMap::from([("ft".to_string(), 0.0)]),
+            },
+            PluginPorts {
+                stage: "gate".into(),
+                ports: BTreeMap::from([("cdw".to_string(), 42.0)]),
+            },
+        ];
+
+        apply_profile_to_block(&block, &settings, Some(&plugins)).expect("publish profile");
+        let mut values = [0.0f32; LSP_SNAPSHOT_VALUES];
+        assert!(block.read_lsp_ports(&mut values, 2));
+        assert_eq!(
+            values[stage_index(PluginKind::Hpf) * LSP_PORT_SLOTS + hpf_ft as usize],
+            1.0
+        );
+        // LSP-only values still round-trip.
+        assert_eq!(
+            values[stage_index(PluginKind::Gate) * LSP_PORT_SLOTS + gate_cdw as usize],
+            42.0
+        );
     }
 
     #[test]

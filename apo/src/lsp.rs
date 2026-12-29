@@ -365,6 +365,10 @@ mod tests {
             .get(PluginKind::Gate, "gt")
             .expect("mapped gt");
         assert!((plugin.port_value("gt").unwrap() - expected).abs() < 1e-6);
+        // A stale snapshot's zeroed `ft` slot must not flip the ApoStrip HPF
+        // stage to a low-pass filter.
+        let hpf = processor.chain.plugin(PluginKind::Hpf).expect("hpf");
+        assert_eq!(hpf.port_value("ft"), Some(1.0));
     }
 
     #[test]
