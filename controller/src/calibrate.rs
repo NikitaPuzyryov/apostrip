@@ -334,7 +334,7 @@ impl Calibrator {
         );
         ui.small(
             "If the Windows level button below is amber, click it to set the Windows \
-             input level to 0 dB first.",
+             input level to 0 dB, or the closest supported level.",
         );
         ui.small(
             "Green: -24 to -6 dBFS (6 to 24 dB headroom). Red: above -6 dBFS \
@@ -367,7 +367,7 @@ impl Calibrator {
                 egui::Color32::from_rgb(220, 70, 70),
                 format!(
                     "Headroom low: peak {:.1} dBFS is above -6 dBFS - lower the mic / \
-                     interface gain dial or set the Windows level to 0 dB below.",
+                     interface gain dial or use the Windows level button below.",
                     self.gain_peak_db
                 ),
             ),
@@ -376,23 +376,52 @@ impl Calibrator {
         ui.add_space(4.0);
         self.refresh_windows_level(endpoint);
         let (enabled, label, color, hover) = match &self.windows_level {
-            Some(Ok(info)) if info.level_db.abs() <= 0.05 => (
-                false,
-                format!("Windows level: {:.1} dB", info.level_db),
-                egui::Color32::from_rgb(70, 200, 90),
-                "The Windows microphone level is already 0 dB.".to_string(),
-            ),
-            Some(Ok(info)) => (
-                true,
-                format!(
-                    "Windows level: {:+.1} dB - not 0 dB (click to set to 0)",
-                    info.level_db
-                ),
-                egui::Color32::from_rgb(220, 190, 60),
-                "Set this microphone's Windows Levels slider to 0 dB. \
-                 Hardware gain dials are not changed."
-                    .to_string(),
-            ),
+            Some(Ok(info)) if info.at_target() => {
+                let (label, hover) = if info.has_zero_db() {
+                    (
+                        format!("Windows level: {:.1} dB", info.level_db),
+                        "The Windows microphone level is already 0 dB.".to_string(),
+                    )
+                } else {
+                    (
+                        format!("Windows level: {:+.1} dB (closest to 0 dB)", info.level_db),
+                        format!(
+                            "0 dB is outside this microphone's range ({:.1} to {:.1} dB); \
+                             this is the closest supported level.",
+                            info.min_db, info.max_db
+                        ),
+                    )
+                };
+                (false, label, egui::Color32::from_rgb(70, 200, 90), hover)
+            }
+            Some(Ok(info)) => {
+                let target = info.target_db();
+                let (label, hover) = if info.has_zero_db() {
+                    (
+                        format!(
+                            "Windows level: {:+.1} dB - not 0 dB (click to set to 0)",
+                            info.level_db
+                        ),
+                        "Set this microphone's Windows Levels slider to 0 dB. \
+                         Hardware gain dials are not changed."
+                            .to_string(),
+                    )
+                } else {
+                    (
+                        format!(
+                            "Windows level: {:+.1} dB - click to set to {:+.1} dB",
+                            info.level_db, target
+                        ),
+                        format!(
+                            "0 dB is outside this microphone's range ({:.1} to {:.1} dB). \
+                             Set it to the closest supported level, {:.1} dB. \
+                             Hardware gain dials are not changed.",
+                            info.min_db, info.max_db, target
+                        ),
+                    )
+                };
+                (true, label, egui::Color32::from_rgb(220, 190, 60), hover)
+            }
             Some(Err(error)) => (
                 false,
                 "Windows level unavailable".to_string(),
@@ -413,7 +442,7 @@ impl Calibrator {
                 .on_hover_text(hover)
                 .clicked()
             {
-                match crate::mic_level::set_zero_db(endpoint) {
+                match crate::mic_level::set_target_level(endpoint) {
                     Ok(_) => {
                         self.windows_level = Some(crate::mic_level::read_level(endpoint));
                         self.windows_level_checked = Instant::now();

@@ -146,8 +146,9 @@ Pass: persistence, migration, presets, stale-heartbeat detection and recovery.
    0 dB (or the hardware dial set for normal speech), the status should react
    sensibly to quiet and loud speech. Confirm a non-zero Windows level shows an
    amber "not 0 dB (click to set to 0)" button; clicking it moves the Windows
-   Levels slider for the installed endpoint to 0.0 dB and disables the button
-   (or a clear unsupported-range message appears).
+   Levels slider for the installed endpoint to 0.0 dB and disables the button.
+   On a device whose range excludes 0 dB (e.g. +20 to +50 dB), confirm it moves
+   to the closest supported level and disables the button.
 2. Speak quietly: the status should ask you to raise the mic/interface gain
    dial; speak loudly so peaks go above -6 dBFS: the red band should be visible
    and the status should turn red with a low-headroom warning.

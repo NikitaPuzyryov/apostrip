@@ -16,10 +16,36 @@ pub struct LevelInfo {
     pub step_db: f32,
 }
 
+impl LevelInfo {
+    pub fn has_zero_db(&self) -> bool {
+        self.min_db <= 0.0 && 0.0 <= self.max_db
+    }
+
+    pub fn target_db(&self) -> f32 {
+        reference_db(self.min_db, self.max_db)
+    }
+
+    pub fn at_target(&self) -> bool {
+        (self.level_db - self.target_db()).abs() <= 0.05
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LevelResult {
     pub before_db: f32,
     pub after_db: f32,
+}
+
+/// Prefer unity gain; some drivers (e.g. webcams) only expose a range that
+/// does not include 0 dB, so use the supported level closest to it.
+fn reference_db(min_db: f32, max_db: f32) -> f32 {
+    if min_db > 0.0 {
+        min_db
+    } else if max_db < 0.0 {
+        max_db
+    } else {
+        0.0
+    }
 }
 
 fn full_endpoint_id(endpoint: &str) -> String {
@@ -78,7 +104,7 @@ pub fn read_level(endpoint: Option<&str>) -> Result<LevelInfo, String> {
     })
 }
 
-pub fn set_zero_db(endpoint: Option<&str>) -> Result<LevelResult, String> {
+pub fn set_target_level(endpoint: Option<&str>) -> Result<LevelResult, String> {
     with_endpoint(endpoint, |volume| unsafe {
         let before_db = volume
             .GetMasterVolumeLevel()
@@ -88,16 +114,17 @@ pub fn set_zero_db(endpoint: Option<&str>) -> Result<LevelResult, String> {
         let mut step_db = 0.0;
         if volume
             .GetVolumeRange(&mut min_db, &mut max_db, &mut step_db)
-            .is_ok()
-            && !(min_db <= 0.0 && 0.0 <= max_db)
+            .is_err()
         {
-            return Err(format!(
-                "this microphone supports {min_db:.1} to {max_db:.1} dB, not 0 dB"
-            ));
+            min_db = 0.0;
+            max_db = 0.0;
         }
+        let target_db = reference_db(min_db, max_db);
         volume
-            .SetMasterVolumeLevel(0.0, std::ptr::null())
-            .map_err(|error| format!("cannot set the microphone level to 0 dB: {error}"))?;
+            .SetMasterVolumeLevel(target_db, std::ptr::null())
+            .map_err(|error| {
+                format!("cannot set the microphone level to {target_db:.1} dB: {error}")
+            })?;
         let after_db = volume
             .GetMasterVolumeLevel()
             .map_err(|error| format!("cannot verify the microphone level: {error}"))?;
@@ -122,5 +149,28 @@ mod tests {
             full_endpoint_id("{0.0.1.00000000}.{eeb11911-165d-49aa-919d-7001ddcc851b}"),
             "{0.0.1.00000000}.{eeb11911-165d-49aa-919d-7001ddcc851b}"
         );
+    }
+
+    #[test]
+    fn reference_level_prefers_zero_but_clamps_to_the_supported_range() {
+        assert_eq!(reference_db(-60.0, 30.0), 0.0);
+        assert_eq!(reference_db(20.0, 50.0), 20.0);
+        assert_eq!(reference_db(-50.0, -20.0), -20.0);
+        assert_eq!(reference_db(0.0, 0.0), 0.0);
+
+        let webcam = LevelInfo {
+            level_db: 20.0,
+            min_db: 20.0,
+            max_db: 50.0,
+            step_db: 1.0,
+        };
+        assert!(!webcam.has_zero_db());
+        assert_eq!(webcam.target_db(), 20.0);
+        assert!(webcam.at_target());
+        assert!(!LevelInfo {
+            level_db: 35.0,
+            ..webcam
+        }
+        .at_target());
     }
 }

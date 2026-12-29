@@ -222,10 +222,11 @@ be much lower.
   to find a setting that keeps peaks in the band.
 - The calibration gain stage's Windows level button shows the current endpoint
   level: it is amber with a "not 0 dB" warning and click-to-set hint when the
-  slider is non-zero, and disabled once it is 0 dB. Clicking it sets the
+  slider is non-zero, and disabled once it is at 0 dB. Clicking it sets the
   installed capture endpoint's Windows Levels slider to 0 dB through Core
-  Audio, leaves hardware gain dials untouched, and reports the supported dB
-  range if the driver does not allow 0 dB.
+  Audio, or to the closest supported level when the driver does not offer
+  0 dB (the minimum for positive-only ranges such as webcam +20…+50 dB).
+  Hardware gain dials are left untouched.
 
 ## Offline verification
 
